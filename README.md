@@ -14,10 +14,14 @@ with no dependencies. For personal use. On the Home Screen it is called Google C
 **With a Mac:** open `RadarBrowser.xcodeproj` in Xcode 16.3 or later, choose your team under
 Signing & Capabilities, pick your device and press Run.
 
-**Without a Mac:** on GitHub, open Actions > Build > Run workflow. Download the
-`RadarBrowser-unsigned` file from the finished run, unzip it, and install the `.ipa` with a tool
-that signs it with your Apple ID, such as Sideloadly. With a free Apple ID it has to be signed
-again every 7 days.
+**Without a Mac:** `codemagic.yaml` builds the app on [Codemagic](https://codemagic.io) and sends it
+to TestFlight, signed with your paid Apple Developer account.
+
+1. Add this repository to Codemagic and create a variable group called `apple` with the four
+   variables listed in `codemagic.yaml`.
+2. Start the **TestFlight** workflow.
+3. Add yourself as an internal tester in App Store Connect and install from the TestFlight app.
+   Each build works for 90 days.
 
 ## Settings
 
