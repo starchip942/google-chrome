@@ -13,7 +13,7 @@ jobs:
       fail-fast: false
       matrix:
         kind: [iPhone, iPad]
-        os: [macos-26, macos-26-intel]
+        os: [macos-26-intel]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     env:
@@ -24,8 +24,8 @@ jobs:
         timeout-minutes: 12
         run: |
           mkdir logs; xcodebuild -version | tee logs/xcode.log
-          which xcodegen || brew install xcodegen
-          (cd ci-tmp && xcodegen)
+          curl -fsSL -o xg.zip https://github.com/yonaskolb/XcodeGen/releases/latest/download/xcodegen.zip && unzip -q xg.zip
+          (cd ci-tmp && ../xcodegen/bin/xcodegen)
           xcrun simctl list devices available > logs/devices.log
           if [ $KIND = iPhone ]; then P='iPhone [0-9]+ \('; else P='iPad (Pro|Air) 1[13]-inch \([^)]*\)'; fi
           UDID=$(grep -E "$P" logs/devices.log | tail -1 | tee /dev/stderr | grep -oE '[0-9A-F]{8}-[0-9A-F-]{27}')
