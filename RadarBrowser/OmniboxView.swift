@@ -207,16 +207,16 @@ private struct OmniboxField: UIViewRepresentable {
 
         override var keyCommands: [UIKeyCommand]? {
             let commands = [
-                UIKeyCommand(input: UIKeyCommand.inputEscape, modifierFlags: [], action: #selector(escape)),
-                UIKeyCommand(input: UIKeyCommand.inputDownArrow, modifierFlags: [], action: #selector(down)),
-                UIKeyCommand(input: UIKeyCommand.inputUpArrow, modifierFlags: [], action: #selector(up)),
+                UIKeyCommand(input: UIKeyCommand.inputEscape, modifierFlags: [], action: #selector(cancelEditing)),
+                UIKeyCommand(input: UIKeyCommand.inputDownArrow, modifierFlags: [], action: #selector(highlightNext)),
+                UIKeyCommand(input: UIKeyCommand.inputUpArrow, modifierFlags: [], action: #selector(highlightPrevious)),
             ]
             commands.forEach { $0.wantsPriorityOverSystemBehavior = true }
             return commands
         }
 
-        @objc private func escape() { cancel() }
-        @objc private func down() { move(1) }
-        @objc private func up() { move(-1) }
+        @objc private func cancelEditing() { cancel() }
+        @objc private func highlightNext() { move(1) }
+        @objc private func highlightPrevious() { move(-1) }
     }
 }

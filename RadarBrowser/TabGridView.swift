@@ -2,6 +2,9 @@ import SwiftUI
 
 /// All open tabs as cards.
 struct TabGridView: View {
+    /// Matches the browser's space, but is not affected by the grid's own zoom.
+    static let space = "grid"
+
     @ObservedObject var store: BrowserStore
 
     var body: some View {
@@ -60,6 +63,7 @@ struct TabGridView: View {
             .padding(.horizontal, 16)
             .frame(height: 52)
         }
+        .coordinateSpace(.named(Self.space))
         .environment(\.colorScheme, .dark)
     }
 
@@ -70,7 +74,7 @@ struct TabGridView: View {
 
 private struct TabCell: View {
     let store: BrowserStore
-    @ObservedObject var tab: Tab
+    @ObservedObject var tab: BrowserTab
     let isSelected: Bool
 
     var body: some View {
@@ -105,7 +109,7 @@ private struct TabCell: View {
                 }
                 .clipped()
                 .onGeometryChange(for: CGRect.self) { proxy in
-                    proxy.frame(in: .named(BrowserView.space))
+                    proxy.frame(in: .named(TabGridView.space))
                 } action: { frame in
                     store.cellFrames[tab.id] = frame
                 }

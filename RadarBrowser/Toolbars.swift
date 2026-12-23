@@ -3,7 +3,7 @@ import SwiftUI
 /// The address bar. On iPad and in landscape it also holds the buttons.
 struct TopBar: View {
     @ObservedObject var store: BrowserStore
-    @ObservedObject var tab: Tab
+    @ObservedObject var tab: BrowserTab
     let layout: BrowserLayout
     let isCollapsed: Bool
 
@@ -93,7 +93,7 @@ struct TopBar: View {
 /// The iPhone's bottom toolbar.
 struct BottomBar: View {
     @ObservedObject var store: BrowserStore
-    @ObservedObject var tab: Tab
+    @ObservedObject var tab: BrowserTab
 
     var body: some View {
         HStack(spacing: 0) {
@@ -125,12 +125,12 @@ struct ToolbarButton: View {
         .accessibilityLabel(title)
     }
 
-    @MainActor static func back(_ tab: Tab) -> some View {
+    @MainActor static func back(_ tab: BrowserTab) -> some View {
         ToolbarButton(title: "Back", icon: "chevron.backward", action: tab.goBack)
             .disabled(!tab.canGoBack)
     }
 
-    @MainActor static func forward(_ tab: Tab) -> some View {
+    @MainActor static func forward(_ tab: BrowserTab) -> some View {
         ToolbarButton(title: "Forward", icon: "chevron.forward", action: tab.goForward)
             .disabled(!tab.canGoForward)
     }
@@ -219,7 +219,7 @@ struct TabStrip: View {
 
 private struct TabStripItem: View {
     let store: BrowserStore
-    @ObservedObject var tab: Tab
+    @ObservedObject var tab: BrowserTab
     let isSelected: Bool
 
     var body: some View {

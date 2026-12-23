@@ -4,7 +4,6 @@ name: Build
 # your own Apple ID (for example with Sideloadly) before it can be installed.
 on:
   workflow_dispatch:
-  pull_request:
 
 permissions:
   contents: read

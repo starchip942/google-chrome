@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import WebKit
 
 struct BrowserView: View {
@@ -54,7 +55,7 @@ enum BrowserLayout {
 /// The selected tab with its toolbars.
 private struct PageView: View {
     @ObservedObject var store: BrowserStore
-    @ObservedObject var tab: Tab
+    @ObservedObject var tab: BrowserTab
     let layout: BrowserLayout
 
     private var barsAreCollapsed: Bool { layout == .phone && tab.toolbarsCollapsed }
@@ -128,7 +129,7 @@ private struct PageView: View {
 
 /// Zooms the page between the full screen and its cell in the tab grid.
 private struct GridZoom: ViewModifier {
-    let store: BrowserStore
+    @ObservedObject var store: BrowserStore
 
     func body(content: Content) -> some View {
         let full = store.contentFrame
@@ -139,7 +140,6 @@ private struct GridZoom: ViewModifier {
 
         content
             .clipShape(PageShape(
-                // Past the bottom, so that the page also covers the area under the toolbar.
                 height: isExpanded ? full.height : cell.height / scale,
                 corner: isExpanded ? 0 : Metrics.cellCorner / scale
             ))
@@ -176,7 +176,7 @@ private struct NewTabEffect: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .clipShape(RoundedRectangle(cornerRadius: isSettled ? 0 : 26))
+            .clipShape(NewTabShape(corner: isSettled ? 0 : 26))
             .scaleEffect(isSettled ? 1 : 0.75)
             .visualEffect { [isSettled, layout] effect, proxy in
                 // The "+" is at the bottom center on iPhone and at the top elsewhere.
@@ -184,6 +184,23 @@ private struct NewTabEffect: ViewModifier {
                 return effect.offset(y: isSettled ? 0 : layout == .phone ? distance : -distance)
             }
             .animation(Motion.newTabFade) { $0.opacity(isSettled ? 1 : 0) }
+    }
+}
+
+private struct NewTabShape: Shape {
+    var corner: CGFloat
+
+    var animatableData: CGFloat {
+        get { corner }
+        set { corner = newValue }
+    }
+
+    func path(in rect: CGRect) -> Path {
+        // Once settled, leave room for the toolbar's color behind the status bar.
+        guard corner > 0 else {
+            return Path(CGRect(x: rect.minX, y: rect.minY - 100, width: rect.width, height: rect.height + 100))
+        }
+        return RoundedRectangle(cornerRadius: corner).path(in: rect)
     }
 }
 

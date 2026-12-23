@@ -1,11 +1,12 @@
 import Combine
 import SwiftUI
+import UIKit
 import WebKit
 
 /// One tab: the start page until something is opened, then a web page.
 /// Nothing here is written to disk, so tabs and visited pages are gone after a restart.
 @MainActor
-final class Tab: NSObject, ObservableObject, Identifiable {
+final class BrowserTab: NSObject, ObservableObject, Identifiable {
     @Published private(set) var webView: WKWebView?
     @Published private(set) var showsHome = true
     @Published private(set) var url: URL?
@@ -19,7 +20,7 @@ final class Tab: NSObject, ObservableObject, Identifiable {
     @Published private var webCanGoForward = false
 
     /// Called when a page wants another tab. The flag says whether to switch to it.
-    var openTab: ((Tab, Bool) -> Void)?
+    var openTab: ((BrowserTab, Bool) -> Void)?
 
     private var requestedURL: URL?
     private var scrollAnchor: CGFloat = 0
@@ -173,7 +174,7 @@ final class Tab: NSObject, ObservableObject, Identifiable {
     }
 }
 
-extension Tab: WKNavigationDelegate {
+extension BrowserTab: WKNavigationDelegate {
     func webView(
         _ webView: WKWebView,
         decidePolicyFor navigationAction: WKNavigationAction,
@@ -195,7 +196,7 @@ extension Tab: WKNavigationDelegate {
 
         // Command-click opens a background tab.
         if #available(iOS 18.4, *), isTap, navigationAction.modifierFlags.contains(.command) {
-            let tab = Tab()
+            let tab = BrowserTab()
             tab.load(url)
             openTab?(tab, false)
             decisionHandler(.cancel)
@@ -230,7 +231,7 @@ extension Tab: WKNavigationDelegate {
     }
 }
 
-extension Tab: WKUIDelegate {
+extension BrowserTab: WKUIDelegate {
     /// Links that ask for a new window open in a new tab.
     func webView(
         _ webView: WKWebView,
@@ -238,7 +239,7 @@ extension Tab: WKUIDelegate {
         for navigationAction: WKNavigationAction,
         windowFeatures: WKWindowFeatures
     ) -> WKWebView? {
-        let tab = Tab()
+        let tab = BrowserTab()
         let newWebView = tab.makeWebView(configuration)
         openTab?(tab, true)
         return newWebView

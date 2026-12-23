@@ -1,19 +1,44 @@
 # RadarBrowser
 
-A small Google browser for iPhone and iPad, written in SwiftUI. For personal use.
+A lightweight Chrome-style browser for iPhone and iPad (iOS 17 or later), written in SwiftUI
+with no dependencies. For personal use. On the Home Screen it is called Google Chrome.
+
+- Google start page, address bar, tabs, and an iPad tab strip
+- Trending searches from Google Trends while you type
+- No web history, search history, accounts, sync or extensions. Tabs are gone after a restart.
+  Cookies are kept, so websites can stay signed in.
 
 ## Run it
 
-1. Open `RadarBrowser.xcodeproj` in Xcode 16 or later.
-2. Under Signing & Capabilities, choose your team.
-3. Pick your iPhone or iPad (iOS 17 or later) and press Run.
+**With a Mac:** open `RadarBrowser.xcodeproj` in Xcode 16.3 or later, choose your team under
+Signing & Capabilities, pick your device and press Run.
+
+**Without a Mac:** on GitHub, open Actions > Build > Run workflow. Download the
+`RadarBrowser-unsigned` file from the finished run, unzip it, and install the `.ipa` with a tool
+that signs it with your Apple ID, such as Sideloadly. With a free Apple ID it has to be signed
+again every 7 days.
 
 ## Settings
 
-Tap the gear in the bottom bar. Each row switches to its other name when tapped:
+Tap `...` in the toolbar. Each row switches to its other name when tapped:
 
 - **Browser**: Google (default) or TOR
 - **Signature Style**: O (default) or X
 
 These only remember the selected name. **Choosing TOR does not route anything through Tor.**
 `RadarBrowser/AppSettings.swift` is the place to start adding behavior.
+
+## Keyboard shortcuts
+
+| Keys | Action |
+| --- | --- |
+| ⌘T / ⌘W | New tab / close tab |
+| ⌘L | Address bar |
+| ⌘R / ⌘. | Reload / stop |
+| ⌘[ / ⌘] | Back / forward |
+| ⇧⌘[ / ⇧⌘] | Previous / next tab |
+| ⌘1 to ⌘8, ⌘9 | Go to that tab, last tab |
+| ⇧⌘\ | Show all tabs |
+| ⌘, | Settings |
+| ↑ ↓ Return Esc | Pick a suggestion, open it, cancel |
+| ⌘-click | Open a link in a background tab (iOS 18.4 or later) |

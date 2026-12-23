@@ -4,8 +4,8 @@ import UIKit
 /// The open tabs, and which screen is showing: a page, the tab grid, or a move between them.
 @MainActor
 final class BrowserStore: ObservableObject {
-    @Published private(set) var tabs: [Tab]
-    @Published private(set) var selectedTab: Tab
+    @Published private(set) var tabs: [BrowserTab]
+    @Published private(set) var selectedTab: BrowserTab
     @Published var showsSettings = false
     @Published private(set) var isEditing = false
 
@@ -19,8 +19,8 @@ final class BrowserStore: ObservableObject {
     @Published private(set) var coveredPage: UIImage?
     @Published private(set) var newTabHasSettled = true
 
-    /// Frames in the browser's coordinate space, used to zoom between page and grid.
-    var cellFrames: [Tab.ID: CGRect] = [:]
+    /// Where the grid cells and the page are, used to zoom between page and grid.
+    var cellFrames: [BrowserTab.ID: CGRect] = [:]
     var contentFrame = CGRect.zero
 
     /// Views that mark the areas to take pictures of.
@@ -30,7 +30,7 @@ final class BrowserStore: ObservableObject {
     private var isMoving = false
 
     init() {
-        let tab = Tab()
+        let tab = BrowserTab()
         tabs = [tab]
         selectedTab = tab
         connect(tab)
@@ -46,6 +46,7 @@ final class BrowserStore: ObservableObject {
 
     func stopEditing() {
         guard isEditing else { return }
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
         withAnimation(Motion.editing) { isEditing = false }
         selectedTab.focusPage()
     }
@@ -58,10 +59,10 @@ final class BrowserStore: ObservableObject {
     // MARK: Tabs
 
     func newTab(startEditing: Bool = false) {
-        add(Tab(), startEditing: startEditing)
+        add(BrowserTab(), startEditing: startEditing)
     }
 
-    func select(_ tab: Tab) {
+    func select(_ tab: BrowserTab) {
         guard !isMoving else { return }
         if gridIsMounted {
             closeGrid(showing: tab)
@@ -84,14 +85,14 @@ final class BrowserStore: ObservableObject {
         }
     }
 
-    func close(_ tab: Tab) {
+    func close(_ tab: BrowserTab) {
         guard !isMoving, let index = tabs.firstIndex(where: { $0 === tab }) else { return }
         tab.stop()
         isEditing = false
         withAnimation(gridIsMounted ? .default : nil) {
             tabs.remove(at: index)
             if tabs.isEmpty {
-                let replacement = Tab()
+                let replacement = BrowserTab()
                 connect(replacement)
                 tabs = [replacement]
             }
@@ -102,7 +103,7 @@ final class BrowserStore: ObservableObject {
         cellFrames[tab.id] = nil
     }
 
-    private func connect(_ tab: Tab) {
+    private func connect(_ tab: BrowserTab) {
         tab.openTab = { [weak self] newTab, switchToIt in
             guard let self else { return }
             if switchToIt, self.isExpanded, !self.isMoving {
@@ -114,7 +115,7 @@ final class BrowserStore: ObservableObject {
         }
     }
 
-    private func add(_ tab: Tab, startEditing: Bool = false) {
+    private func add(_ tab: BrowserTab, startEditing: Bool = false) {
         guard !isMoving else { return }
         connect(tab)
 
@@ -124,7 +125,7 @@ final class BrowserStore: ObservableObject {
             return
         }
 
-        let picture = UIAccessibility.isReduceMotionEnabled ? nil : picture(of: pageMarker)
+        let picture = UIAccessibility.isReduceMotionEnabled ? nil : self.picture(of: pageMarker)
         leavePage()
         tabs.append(tab)
         selectedTab = tab
@@ -137,7 +138,7 @@ final class BrowserStore: ObservableObject {
                 withAnimation(Motion.newTab) {
                     self.newTabHasSettled = true
                 } completion: {
-                    self.coveredPage = nil
+                    if self.coveredPage === picture { self.coveredPage = nil }
                 }
                 // The spring's tail is barely visible, so don't hold up the next action for it.
                 self.isMoving = false
@@ -179,7 +180,7 @@ final class BrowserStore: ObservableObject {
         }
     }
 
-    private func closeGrid(showing tab: Tab) {
+    private func closeGrid(showing tab: BrowserTab) {
         isMoving = true
         selectedTab = tab
         pageIsVisible = true
@@ -208,7 +209,7 @@ final class BrowserStore: ObservableObject {
     // MARK: Pictures
 
     private func takeSnapshot() {
-        guard !isEditing, let picture = picture(of: contentMarker) else { return }
+        guard !isEditing, let picture = self.picture(of: contentMarker) else { return }
         // Grid cells are small, so keep a small picture.
         let width = min(picture.size.width, 400)
         let size = CGSize(width: width, height: width * picture.size.height / picture.size.width)
