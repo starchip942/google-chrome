@@ -28,7 +28,7 @@ struct BrowserView: View {
                             .opacity(store.isExpanded ? 0 : 1)
                     }
             }
-            PageView(store: store, tab: store.selectedTab, layout: layout)
+            PageView(store: store, tab: store.selectedTab, layout: layout, scheme: cardScheme)
                 .opacity(store.pageIsVisible ? 1 : 0)
                 .allowsHitTesting(store.isExpanded)
                 .accessibilityHidden(!store.isExpanded || (store.isEditing && layout != .tablet))
@@ -70,6 +70,7 @@ private struct PageView: View {
     @ObservedObject var store: BrowserStore
     @ObservedObject var tab: BrowserTab
     let layout: BrowserLayout
+    let scheme: ColorScheme
 
     private var barsAreCollapsed: Bool { layout == .phone && tab.toolbarsCollapsed }
     /// The iPhone's start page has no top bar, so its color runs up to the edge.
@@ -143,7 +144,7 @@ private struct PageView: View {
             tab.showsHome ? Color.startPage : Color.page
             if let webView = tab.webView {
                 // Stays in place behind the start page so the page is kept.
-                WebView(webView: webView)
+                WebView(webView: webView, scheme: scheme)
                     .id(ObjectIdentifier(webView))
                     .opacity(tab.showsHome ? 0 : 1)
                     .accessibilityHidden(tab.showsHome)
@@ -281,9 +282,33 @@ private struct ErrorView: View {
 
 private struct WebView: UIViewRepresentable {
     let webView: WKWebView
+    /// Sites follow this one, not the dark tab grid.
+    let scheme: ColorScheme
 
-    func makeUIView(context: Context) -> WKWebView { webView }
-    func updateUIView(_ uiView: WKWebView, context: Context) {}
+    func makeUIView(context: Context) -> Container { Container(webView) }
+
+    func updateUIView(_ uiView: Container, context: Context) {
+        webView.overrideUserInterfaceStyle = scheme == .dark ? .dark : .light
+    }
+
+    /// Keeps the web view's size until there is a real one, because a page that has been squeezed
+    /// to nothing can stay blank.
+    final class Container: UIView {
+        private let webView: WKWebView
+
+        init(_ webView: WKWebView) {
+            self.webView = webView
+            super.init(frame: webView.frame)
+            addSubview(webView)
+        }
+
+        required init?(coder: NSCoder) { fatalError("Not used") }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            if webView.superview === self, !bounds.isEmpty { webView.frame = bounds }
+        }
+    }
 }
 
 /// An invisible view that marks an area of the window.

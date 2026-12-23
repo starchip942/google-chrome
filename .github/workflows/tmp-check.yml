@@ -12,8 +12,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        kind: [iPhone]
-        variant: [none, container, nudge]
+        kind: [iPhone, iPad]
+        variant: [none]
         os: [macos-26-intel]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
