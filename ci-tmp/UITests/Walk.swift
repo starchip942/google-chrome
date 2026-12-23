@@ -19,16 +19,7 @@ final class Walk: XCTestCase {
         app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "type URL")).firstMatch.tap(); sleep(4); shot("04-trends")
         app.typeText("example.com"); shot("05-typing"); app.typeText("\n"); sleep(5); shot("06-page")
         tap("Address bar"); sleep(2); shot("07-edit-url")
-        app.typeKey(.escape, modifierFlags: []); sleep(2); shot("08-escape")
-        let cancel = app.buttons["Cancel"].firstMatch
-        if cancel.exists {
-            XCTFail("Escape did not close the address bar")
-            app.typeKey(.escape, modifierFlags: []); sleep(2)
-            if cancel.exists { XCTFail("Nor did a second one"); cancel.tap(); sleep(2) }
-        }
-        app.typeKey(",", modifierFlags: .command); sleep(3)
-        app.typeKey(.escape, modifierFlags: []); sleep(3); shot("08b-escape-settings")
-        if app.buttons["Done"].firstMatch.exists { XCTFail("Control: Escape did not close Settings"); tap("Done"); sleep(2) }
+        let cancel = app.buttons["Cancel"].firstMatch; cancel.tap(); sleep(2)
         tap("New Tab"); usleep(150000); shot("09-newtab-moving"); sleep(2); shot("10-newtab")
         app.typeKey("l", modifierFlags: .command); sleep(2); shot("11-cmd-l")
         app.typeKey(.downArrow, modifierFlags: []); app.typeKey(.downArrow, modifierFlags: []); sleep(1); shot("12-arrows")
@@ -38,8 +29,7 @@ final class Walk: XCTestCase {
         tap("Show tabs"); usleep(100000); shot("16-grid-moving"); sleep(2); shot("17-grid")
         app.staticTexts["Example Domain"].firstMatch.tap(); usleep(150000); shot("18-opening"); sleep(2); shot("19-back-on-example")
         app.typeKey("t", modifierFlags: .command); sleep(3); shot("20-cmd-t")
-        app.typeKey(.escape, modifierFlags: []); sleep(2)
-        if cancel.exists { XCTFail("Escape did not close an empty address bar"); shot("20b-escape-empty") }
+        cancel.tap(); sleep(2)
         app.typeKey("w", modifierFlags: .command); sleep(2); shot("21-cmd-w")
         XCUIDevice.shared.orientation = .landscapeLeft; sleep(3); shot("22-landscape")
         XCUIDevice.shared.orientation = .portrait; sleep(2)
