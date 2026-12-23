@@ -4,7 +4,7 @@ A lightweight Chrome-style browser for iPhone and iPad (iOS 17 or later), writte
 with no dependencies. For personal use. On the Home Screen it is called Google Chrome.
 
 - Google start page, address bar, tabs, and an iPad tab strip
-- Trending searches from Google Trends while you type
+- Trending searches from Google Trends in the address bar
 - No web history, search history, accounts, sync or extensions. Tabs are gone after a restart.
   Copies of visited pages are cleared when the app opens and closes. Cookies and other website
   data are kept so sites can stay signed in, and those can show which sites were used.

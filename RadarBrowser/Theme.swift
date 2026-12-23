@@ -13,7 +13,7 @@ extension Color {
     static let icon = Color(light: 0x80868B, dark: 0xE8EAED)
     static let closeIcon = Color(light: 0x5F6367, dark: 0xBDC1C5)
     static let tabStrip = Color(light: 0xDADCE0, dark: 0x202124)
-    static let grid = Color(light: 0x202124, dark: 0x202124)
+    static let grid = Color(light: 0x000000, dark: 0x000000)
     static let gridBlue = Color(light: 0x669DF6, dark: 0x669DF6)
     static let highlight = Color(light: 0x1A73E8, dark: 0x1A73E8)
 

@@ -9,6 +9,8 @@ struct BrowserView: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.colorScheme) private var colorScheme
+    @State private var cardScheme = ColorScheme.light
 
     private var layout: BrowserLayout {
         if horizontalSizeClass == .regular, verticalSizeClass == .regular { return .tablet }
@@ -18,7 +20,7 @@ struct BrowserView: View {
     var body: some View {
         ZStack {
             if store.gridIsMounted {
-                TabGridView(store: store, isCompact: layout == .phone)
+                TabGridView(store: store, isCompact: layout == .phone, cardScheme: cardScheme)
                     .scaleEffect(store.isExpanded ? 0.8 : 1)
                     .background {
                         Color.grid
@@ -40,6 +42,9 @@ struct BrowserView: View {
         .background { ExtraShortcuts(store: store) }
         // The grid is always dark, and so is the status bar above it.
         .preferredColorScheme(store.pageIsVisible ? nil : .dark)
+        .onChange(of: colorScheme, initial: true) {
+            if store.pageIsVisible { cardScheme = colorScheme }
+        }
         .onChange(of: scenePhase) {
             if scenePhase == .background { store.clearCaches() }
         }

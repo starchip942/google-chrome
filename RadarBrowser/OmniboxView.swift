@@ -40,9 +40,9 @@ struct OmniboxView: View {
         VStack(spacing: 0) {
             HStack(spacing: 4) {
                 HStack(spacing: 8) {
-                    Image(systemName: "magnifyingglass")
-                        .font(.system(size: 17))
-                        .foregroundStyle(Color.icon)
+                    Image("GoogleG")
+                        .resizable()
+                        .frame(width: 18, height: 18)
                         .accessibilityHidden(true)
                     OmniboxField(
                         text: $text,
@@ -177,7 +177,7 @@ private struct OmniboxField: UIViewRepresentable {
     func makeUIView(context: Context) -> Field {
         let field = Field()
         field.delegate = context.coordinator
-        field.placeholder = "Search or type URL"
+        field.placeholder = "Search Google or type URL"
         field.font = .systemFont(ofSize: 17)
         field.keyboardType = .webSearch
         field.returnKeyType = .go

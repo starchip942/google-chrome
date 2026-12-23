@@ -7,6 +7,8 @@ struct TabGridView: View {
 
     @ObservedObject var store: BrowserStore
     let isCompact: Bool
+    /// Light or dark for the cards. The grid around them is always black.
+    let cardScheme: ColorScheme
 
     var body: some View {
         VStack(spacing: 0) {
@@ -30,6 +32,7 @@ struct TabGridView: View {
                         ) {
                             ForEach(store.tabs) { tab in
                                 TabCell(store: store, tab: tab, isSelected: tab === store.selectedTab)
+                                    .environment(\.colorScheme, cardScheme)
                                     .transition(.asymmetric(
                                         insertion: .scale(scale: 0.9).combined(with: .opacity),
                                         removal: .scale(scale: 0.01).combined(with: .opacity)
@@ -130,7 +133,7 @@ private struct TabCell: View {
                     .padding(.leading, 9)
                 Text(tab.title)
                     .font(.subheadline)
-                    .foregroundStyle(Color.white)
+                    .foregroundStyle(Color.primary)
                     .lineLimit(1)
                 Spacer(minLength: 0)
                 Button { store.close(tab) } label: {

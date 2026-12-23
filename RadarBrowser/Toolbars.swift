@@ -33,6 +33,9 @@ struct TopBar: View {
                 if layout == .phoneLandscape {
                     ToolbarButton(title: "New Tab", icon: "plus") { store.newTab() }
                 }
+                if !tab.showsHome, let url = tab.url {
+                    ShareButton(url: url)
+                }
                 TabsButton(store: store)
                 ToolbarButton.settings(store)
             }
@@ -58,11 +61,15 @@ struct TopBar: View {
                 }
             } label: {
                 HStack(spacing: 5) {
-                    Image(systemName: tab.isSecure ? "lock.fill" : "info.circle")
-                        .font(.system(size: 12))
-                        .foregroundStyle(Color.icon)
+                    // Like Chrome, say something only when the connection is not secure.
+                    if !tab.isSecure, !tab.isLoading, tab.errorMessage == nil {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .font(.system(size: 12))
+                            .foregroundStyle(Color.icon)
+                            .accessibilityLabel("Not secure")
+                    }
                     Text(tab.displayHost)
-                        .font(.system(size: 16, weight: .medium))
+                        .font(.system(size: 17))
                         .foregroundStyle(Color.primary)
                         .lineLimit(1)
                         .truncationMode(.head)
@@ -78,17 +85,9 @@ struct TopBar: View {
             .accessibilityLabel("Address bar")
             .accessibilityValue(tab.displayHost)
 
-            if !isCollapsed, let url = tab.url {
-                ShareLink(item: url) {
-                    Image(systemName: "square.and.arrow.up")
-                        .font(.system(size: 17))
-                        .foregroundStyle(Color.closeIcon)
-                        .frame(width: 44, height: 42)
-                        .contentShape(Rectangle())
-                }
-                .hoverEffect()
-                .accessibilityLabel("Share")
-                .frame(maxWidth: .infinity, alignment: .trailing)
+            if layout == .phone, !isCollapsed, let url = tab.url {
+                ShareButton(url: url)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
             }
         }
         .frame(maxWidth: layout == .phone ? .infinity : Metrics.locationBarMaxWidth)
@@ -108,7 +107,14 @@ struct BottomBar: View {
             Group {
                 ToolbarButton.back(tab)
                 ToolbarButton.forward(tab)
-                ToolbarButton(title: "New Tab", icon: "plus") { store.newTab() }
+                Button { store.newTab() } label: {
+                    Image(systemName: "plus")
+                        .font(.system(size: 20, weight: .medium))
+                        .frame(width: 38, height: 38)
+                        .background(Color.field, in: Circle())
+                }
+                .buttonStyle(ToolbarButtonStyle())
+                .accessibilityLabel("New Tab")
                 TabsButton(store: store)
                 ToolbarButton.settings(store)
             }
@@ -134,12 +140,12 @@ struct ToolbarButton: View {
     }
 
     @MainActor static func back(_ tab: BrowserTab) -> some View {
-        ToolbarButton(title: "Back", icon: "chevron.backward", action: tab.goBack)
+        ToolbarButton(title: "Back", icon: "arrow.backward", action: tab.goBack)
             .disabled(!tab.canGoBack)
     }
 
     @MainActor static func forward(_ tab: BrowserTab) -> some View {
-        ToolbarButton(title: "Forward", icon: "chevron.forward", action: tab.goForward)
+        ToolbarButton(title: "Forward", icon: "arrow.forward", action: tab.goForward)
             .disabled(!tab.canGoForward)
     }
 
@@ -156,16 +162,33 @@ struct TabsButton: View {
     var body: some View {
         Button(action: store.openGrid) {
             Text(store.tabs.count > 99 ? ":)" : "\(store.tabs.count)")
-                .font(.system(size: 13, weight: .semibold))
+                .font(.system(size: 12, weight: .bold))
                 .minimumScaleFactor(0.1)
                 .lineLimit(1)
                 .frame(width: 14, height: 14)
-                .frame(width: 22, height: 22)
-                .overlay { RoundedRectangle(cornerRadius: 5).strokeBorder(lineWidth: 2) }
+                .frame(width: 24, height: 24)
+                .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(lineWidth: 2) }
         }
         .buttonStyle(ToolbarButtonStyle())
         .accessibilityLabel("Show tabs")
         .accessibilityValue("\(store.tabs.count)")
+    }
+}
+
+private struct ShareButton: View {
+    let url: URL
+
+    var body: some View {
+        ShareLink(item: url) {
+            Image(systemName: "square.and.arrow.up")
+                .font(.system(size: 19))
+                .foregroundStyle(Color.icon)
+                .frame(width: 46, height: 42)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .hoverEffect()
+        .accessibilityLabel("Share")
     }
 }
 
