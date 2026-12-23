@@ -1,0 +1,34 @@
+diff --git a/RadarBrowser/BrowserView.swift b/RadarBrowser/BrowserView.swift
+index f70dbdc..7ddf4fa 100644
+--- a/RadarBrowser/BrowserView.swift
++++ b/RadarBrowser/BrowserView.swift
+@@ -282,8 +282,27 @@ private struct ErrorView: View {
+ private struct WebView: UIViewRepresentable {
+     let webView: WKWebView
+ 
+-    func makeUIView(context: Context) -> WKWebView { webView }
+-    func updateUIView(_ uiView: WKWebView, context: Context) {}
++    func makeUIView(context: Context) -> Container { Container(webView) }
++    func updateUIView(_ uiView: Container, context: Context) {}
++
++    /// Keeps the web view's size until there is a real one, because a page that has been squeezed
++    /// to nothing can stay blank.
++    final class Container: UIView {
++        private let webView: WKWebView
++
++        init(_ webView: WKWebView) {
++            self.webView = webView
++            super.init(frame: webView.frame)
++            addSubview(webView)
++        }
++
++        required init?(coder: NSCoder) { fatalError("Not used") }
++
++        override func layoutSubviews() {
++            super.layoutSubviews()
++            if webView.superview === self, !bounds.isEmpty { webView.frame = bounds }
++        }
++    }
+ }
+ 
+ /// An invisible view that marks an area of the window.

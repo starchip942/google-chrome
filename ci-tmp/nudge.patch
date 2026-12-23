@@ -1,0 +1,17 @@
+diff --git a/RadarBrowser/BrowserStore.swift b/RadarBrowser/BrowserStore.swift
+index 4684dd6..45e1b8b 100644
+--- a/RadarBrowser/BrowserStore.swift
++++ b/RadarBrowser/BrowserStore.swift
+@@ -222,6 +222,12 @@ final class BrowserStore: ObservableObject {
+             } completion: {
+                 self.gridIsMounted = false
+                 self.isMoving = false
++                if let web = self.selectedTab.webView {
++                    let frame = web.frame
++                    web.frame.size.height -= 1
++                    web.layoutIfNeeded()
++                    web.frame = frame
++                }
+                 if startEditing {
+                     self.startEditing()
+                 } else {
