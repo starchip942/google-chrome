@@ -8,6 +8,7 @@ struct BrowserView: View {
     @ObservedObject var store: BrowserStore
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @Environment(\.scenePhase) private var scenePhase
 
     private var layout: BrowserLayout {
         if horizontalSizeClass == .regular, verticalSizeClass == .regular { return .tablet }
@@ -17,7 +18,7 @@ struct BrowserView: View {
     var body: some View {
         ZStack {
             if store.gridIsMounted {
-                TabGridView(store: store)
+                TabGridView(store: store, isCompact: layout == .phone)
                     .scaleEffect(store.isExpanded ? 0.8 : 1)
                     .background {
                         Color.grid
@@ -36,7 +37,12 @@ struct BrowserView: View {
             }
         }
         .coordinateSpace(.named(Self.space))
-        .background(Color.page.ignoresSafeArea())
+        .background { ExtraShortcuts(store: store) }
+        // The grid is always dark, and so is the status bar above it.
+        .preferredColorScheme(store.pageIsVisible ? nil : .dark)
+        .onChange(of: scenePhase) {
+            if scenePhase == .background { store.clearCaches() }
+        }
         .sheet(isPresented: $store.showsSettings) {
             SettingsView()
         }
@@ -59,6 +65,8 @@ private struct PageView: View {
     let layout: BrowserLayout
 
     private var barsAreCollapsed: Bool { layout == .phone && tab.toolbarsCollapsed }
+    /// The iPhone's start page has no top bar, so its color runs up to the edge.
+    private var topColor: Color { layout == .phone && tab.showsHome ? .startPage : .toolbar }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -75,10 +83,25 @@ private struct PageView: View {
                 BottomBar(store: store, tab: tab)
                     .frame(height: barsAreCollapsed ? 0 : Metrics.bottomBar, alignment: .top)
                     .opacity(barsAreCollapsed ? 0 : 1)
-                    .background(Color.page.ignoresSafeArea(edges: .bottom))
+                    .background(Color.toolbar.ignoresSafeArea(edges: .bottom))
                     .opacity(store.isExpanded ? 1 : 0)
             }
         }
+        .background {
+            topColor
+                .ignoresSafeArea()
+                .opacity(store.isExpanded ? 1 : 0)
+        }
+        .alert("Open in another app?", isPresented: asksAboutAppLink, presenting: tab.appLink) { url in
+            Button("Open") { UIApplication.shared.open(url) }
+            Button("Cancel", role: .cancel) {}
+        } message: { url in
+            Text("\(tab.displayHost) wants to open a \(url.scheme ?? "") link.")
+        }
+    }
+
+    private var asksAboutAppLink: Binding<Bool> {
+        Binding(get: { tab.appLink != nil }, set: { if !$0 { tab.appLink = nil } })
     }
 
     private var page: some View {
@@ -91,7 +114,7 @@ private struct PageView: View {
                     TopBar(store: store, tab: tab, layout: layout, isCollapsed: barsAreCollapsed)
                 }
             }
-            .background(Color.page.ignoresSafeArea(edges: .top))
+            .background(topColor.ignoresSafeArea(edges: .top))
             .opacity(store.isExpanded ? 1 : 0)
             .zIndex(1)
 
@@ -108,7 +131,7 @@ private struct PageView: View {
 
     private var content: some View {
         ZStack {
-            Color.page
+            tab.showsHome ? Color.startPage : Color.page
             if let webView = tab.webView {
                 // Stays in place behind the start page so the page is kept.
                 WebView(webView: webView)
@@ -183,7 +206,7 @@ private struct NewTabEffect: ViewModifier {
                 let distance = proxy.size.height / 2 * 0.25
                 return effect.offset(y: isSettled ? 0 : layout == .phone ? distance : -distance)
             }
-            .animation(Motion.newTabFade) { $0.opacity(isSettled ? 1 : 0) }
+            .animation(isSettled ? Motion.newTabFade : nil) { $0.opacity(isSettled ? 1 : 0) }
     }
 }
 
@@ -210,21 +233,20 @@ private struct CoveredPage: View {
     let isCovered: Bool
 
     var body: some View {
-        Color.black
-            .ignoresSafeArea(edges: .top)
-            .overlay {
-                Image(uiImage: image)
-                    .resizable()
-                    .scaleEffect(isCovered ? 0.8 : 1)
-            }
-            .overlay {
-                Rectangle()
-                    .fill(.ultraThinMaterial)
-                    .environment(\.colorScheme, .dark)
-                    .overlay(Color.black.opacity(0.4))
-                    .animation(.linear(duration: 0.25)) { $0.opacity(isCovered ? 1 : 0) }
-            }
-            .accessibilityHidden(true)
+        ZStack {
+            Color.black
+                .ignoresSafeArea(edges: .top)
+            Image(uiImage: image)
+                .resizable()
+                .scaleEffect(isCovered ? 0.8 : 1)
+            Rectangle()
+                .fill(.ultraThinMaterial)
+                .environment(\.colorScheme, .dark)
+                .overlay(Color.black.opacity(0.4))
+                .ignoresSafeArea(edges: .top)
+                .animation(isCovered ? .linear(duration: 0.25) : nil) { $0.opacity(isCovered ? 1 : 0) }
+        }
+        .accessibilityHidden(true)
     }
 }
 

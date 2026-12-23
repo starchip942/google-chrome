@@ -6,7 +6,8 @@ with no dependencies. For personal use. On the Home Screen it is called Google C
 - Google start page, address bar, tabs, and an iPad tab strip
 - Trending searches from Google Trends while you type
 - No web history, search history, accounts, sync or extensions. Tabs are gone after a restart.
-  Cookies are kept, so websites can stay signed in.
+  Copies of visited pages are cleared when the app opens and closes. Cookies and other website
+  data are kept so sites can stay signed in, and those can show which sites were used.
 
 ## Run it
 
@@ -32,11 +33,11 @@ These only remember the selected name. **Choosing TOR does not route anything th
 
 | Keys | Action |
 | --- | --- |
-| ⌘T / ⌘W | New tab / close tab |
+| ⌘T or ⌘N / ⌘W | New tab / close tab |
 | ⌘L | Address bar |
 | ⌘R / ⌘. | Reload / stop |
 | ⌘[ / ⌘] | Back / forward |
-| ⇧⌘[ / ⇧⌘] | Previous / next tab |
+| ⇧⌘[ / ⇧⌘], ⌃⇧Tab / ⌃Tab, ⌥⌘← / ⌥⌘→ | Previous / next tab |
 | ⌘1 to ⌘8, ⌘9 | Go to that tab, last tab |
 | ⇧⌘\ | Show all tabs |
 | ⌘, | Settings |

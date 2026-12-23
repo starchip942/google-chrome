@@ -29,11 +29,16 @@ enum GoogleURL {
         }
 
         guard let components = URLComponents(string: "https://" + text),
-              components.user == nil,
-              let host = components.host
+              let host = components.host, !host.isEmpty
         else { return nil }
 
-        if host == "localhost" || isIPv4(host) {
+        // "name@site.com" is an email address to look up. With a password it's an address to open,
+        // and must not end up in a search.
+        if components.user != nil, components.password == nil { return nil }
+
+        let isIPv6 = text.hasPrefix("[")
+        let isLocalName = !host.contains(".") && (components.port != nil || components.password != nil)
+        if host == "localhost" || isIPv4(host) || isIPv6 || isLocalName {
             return URL(string: "http://" + text)
         }
 

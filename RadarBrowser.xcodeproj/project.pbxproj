@@ -168,6 +168,7 @@
 				INFOPLIST_KEY_NSCameraUsageDescription = "Lets websites you allow use the camera.";
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Lets websites you allow use your location.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Lets websites you allow use the microphone.";
+				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "Lets you save images from websites.";
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
@@ -196,6 +197,7 @@
 				INFOPLIST_KEY_NSCameraUsageDescription = "Lets websites you allow use the camera.";
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Lets websites you allow use your location.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Lets websites you allow use the microphone.";
+				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "Lets you save images from websites.";
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";

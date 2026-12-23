@@ -4,39 +4,53 @@ import UIKit
 import WebKit
 
 /// One tab: the start page until something is opened, then a web page.
-/// Nothing here is written to disk, so tabs and visited pages are gone after a restart.
+/// The app doesn't save its tabs, so they are gone after a restart.
 @MainActor
 final class BrowserTab: NSObject, ObservableObject, Identifiable {
     @Published private(set) var webView: WKWebView?
     @Published private(set) var showsHome = true
+    /// The address to show. A page can't change it to another site until that site has loaded.
     @Published private(set) var url: URL?
+    @Published private(set) var isSecure = false
     @Published private(set) var pageTitle: String?
+    @Published private(set) var icon: UIImage?
     @Published private(set) var isLoading = false
     @Published private(set) var progress = 0.0
     @Published private(set) var errorMessage: String?
     @Published private(set) var toolbarsCollapsed = false
     @Published var snapshot: UIImage?
+    /// A link that wants to open another app, waiting for a yes.
+    @Published var appLink: URL?
     @Published private var webCanGoBack = false
     @Published private var webCanGoForward = false
 
     /// Called when a page wants another tab. The flag says whether to switch to it.
     var openTab: ((BrowserTab, Bool) -> Void)?
+    /// Called when a page closes itself.
+    var closeTab: ((BrowserTab) -> Void)?
 
     private var requestedURL: URL?
+    private var requestedNavigation: WKNavigation?
+    private var committedURL: URL?
+    private var iconHost: String?
+    private var wantsFocus = false
+    private var needsReload = false
+    private var lastCrash = Date.distantPast
     private var scrollAnchor: CGFloat = 0
-    private var scrollObserver: AnyCancellable?
+    private var observers: Set<AnyCancellable> = []
 
     var canGoBack: Bool { !showsHome }
-    var canGoForward: Bool { showsHome ? webView != nil : webCanGoForward }
+    var canGoForward: Bool { showsHome ? committedURL != nil : webCanGoForward }
 
     var title: String {
         if showsHome { return "New Tab" }
-        if let pageTitle, !pageTitle.isEmpty { return pageTitle }
+        if errorMessage == nil, let pageTitle, !pageTitle.isEmpty { return pageTitle }
         return displayHost
     }
 
     var displayHost: String {
-        let host = url?.host() ?? ""
+        guard let url else { return "" }
+        guard let host = url.host(), !host.isEmpty else { return url.absoluteString }
         return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
     }
 
@@ -50,14 +64,16 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     /// Steps back through the pages, then to the start page.
     func goBack() {
         guard canGoBack else { return }
-        errorMessage = nil
         toolbarsCollapsed = false
-        if webCanGoBack {
+        if errorMessage != nil {
+            // The page that failed never opened, so going back means the page before it.
+            errorMessage = nil
+            url = committedURL
+            if committedURL == nil { goHome() }
+        } else if webCanGoBack {
             webView?.goBack()
         } else {
-            webView?.stopLoading()
-            webView?.pauseAllMediaPlayback()
-            showsHome = true
+            goHome()
         }
     }
 
@@ -65,6 +81,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         guard canGoForward else { return }
         if showsHome {
             showsHome = false
+            url = committedURL
         } else {
             errorMessage = nil
             webView?.goForward()
@@ -84,6 +101,14 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         webView?.stopLoading()
     }
 
+    private func goHome() {
+        webView?.stopLoading()
+        webView?.pauseAllMediaPlayback()
+        webView?.setCameraCaptureState(.none)
+        webView?.setMicrophoneCaptureState(.none)
+        showsHome = true
+    }
+
     func expandToolbars() {
         guard toolbarsCollapsed else { return }
         scrollAnchor = webView?.scrollView.contentOffset.y ?? 0
@@ -93,15 +118,26 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     /// Lets the keyboard scroll the page instead of typing in the address bar.
     func focusPage() {
         guard !showsHome else { return }
-        webView?.becomeFirstResponder()
+        // A web view that isn't on screen yet can't take the focus, so try again once it is.
+        wantsFocus = webView?.becomeFirstResponder() != true
+    }
+
+    /// Call when the tab comes on screen. Loads the page again if iOS dropped it.
+    func becameVisible() {
+        guard needsReload else { return }
+        needsReload = false
+        webView?.reload()
     }
 
     func load(_ url: URL) {
+        if showsHome { discardWebView() }
         requestedURL = url
+        self.url = url
+        isSecure = false
         errorMessage = nil
         toolbarsCollapsed = false
         showsHome = false
-        (webView ?? makeWebView(WKWebViewConfiguration())).load(URLRequest(url: url))
+        requestedNavigation = (webView ?? makeWebView(WKWebViewConfiguration())).load(URLRequest(url: url))
     }
 
     // MARK: Web view
@@ -122,26 +158,82 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         refresh.addTarget(self, action: #selector(pulledToRefresh(_:)), for: .valueChanged)
         webView.scrollView.refreshControl = refresh
 
-        webView.publisher(for: \.url).assign(to: &$url)
-        webView.publisher(for: \.title).assign(to: &$pageTitle)
-        webView.publisher(for: \.isLoading).assign(to: &$isLoading)
-        webView.publisher(for: \.estimatedProgress).assign(to: &$progress)
-        webView.publisher(for: \.canGoBack).assign(to: &$webCanGoBack)
-        webView.publisher(for: \.canGoForward).assign(to: &$webCanGoForward)
-        scrollObserver = webView.scrollView.publisher(for: \.contentOffset)
-            .sink { [weak self, weak scrollView = webView.scrollView] offset in
-                guard let self, let scrollView else { return }
-                self.scrolled(to: offset.y, in: scrollView)
-            }
-
+        observe(webView)
         self.webView = webView
         showsHome = false
         return webView
     }
 
+    /// Starts over, so that Back returns to the start page and not to what was open before it.
+    private func discardWebView() {
+        observers.removeAll()
+        webView?.stopLoading()
+        webView = nil
+        committedURL = nil
+        pageTitle = nil
+        icon = nil
+        iconHost = nil
+        webCanGoBack = false
+        webCanGoForward = false
+    }
+
+    private func observe(_ webView: WKWebView) {
+        observers = [
+            webView.publisher(for: \.url).sink { [weak self] in self?.urlChanged(to: $0) },
+            webView.publisher(for: \.title).sink { [weak self] in self?.pageTitle = $0 },
+            webView.publisher(for: \.isLoading).sink { [weak self] in self?.isLoading = $0 },
+            webView.publisher(for: \.estimatedProgress).sink { [weak self] in self?.progress = $0 },
+            webView.publisher(for: \.canGoBack).sink { [weak self] in self?.webCanGoBack = $0 },
+            webView.publisher(for: \.canGoForward).sink { [weak self] in self?.webCanGoForward = $0 },
+            webView.publisher(for: \.hasOnlySecureContent).sink { [weak self] in
+                self?.updateSecurity(hasOnlySecureContent: $0)
+            },
+            webView.scrollView.publisher(for: \.contentOffset).sink {
+                [weak self, weak scrollView = webView.scrollView] offset in
+                guard let self, let scrollView else { return }
+                self.scrolled(to: offset.y, in: scrollView)
+            },
+        ]
+    }
+
+    /// Follows changes within the open site only. Other sites count once they have loaded.
+    private func urlChanged(to newURL: URL?) {
+        guard errorMessage == nil, let newURL, let committedURL,
+              newURL.scheme == committedURL.scheme,
+              newURL.host() == committedURL.host(),
+              newURL.port == committedURL.port
+        else { return }
+        self.committedURL = newURL
+        url = newURL
+        updateSecurity(hasOnlySecureContent: webView?.hasOnlySecureContent == true)
+    }
+
+    private func updateSecurity(hasOnlySecureContent: Bool) {
+        isSecure = hasOnlySecureContent && committedURL?.scheme == "https" && url == committedURL
+    }
+
+    /// Gets the site's icon from the site itself, without storing anything.
+    private func loadIcon() {
+        guard let committedURL, let host = committedURL.host(), host != iconHost,
+              let iconURL = URL(string: "/favicon.ico", relativeTo: committedURL)
+        else { return }
+        iconHost = host
+        icon = nil
+        Task { [weak self] in
+            guard let (data, _) = try? await Self.iconSession.data(from: iconURL),
+                  let image = UIImage(data: data)?.preparingThumbnail(of: CGSize(width: 48, height: 48))
+            else { return }
+            if self?.iconHost == host { self?.icon = image }
+        }
+    }
+
+    private static let iconSession = URLSession(configuration: .ephemeral)
+
     /// Hides the toolbars when reading down the page and brings them back on the way up.
     private func scrolled(to y: CGFloat, in scrollView: UIScrollView) {
         guard scrollView.isDragging || scrollView.isDecelerating else { return }
+        // Ignore the bounce at both ends of the page.
+        let y = min(max(y, 0), max(0, scrollView.contentSize.height - scrollView.bounds.height))
         if toolbarsCollapsed {
             scrollAnchor = max(scrollAnchor, y)
             if y <= 0 || y < scrollAnchor - 30 { expandToolbars() }
@@ -160,15 +252,24 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         sender.endRefreshing()
     }
 
-    private func show(_ error: Error) {
+    private func loadFailed(_ navigation: WKNavigation?, with error: Error, beforeOpening: Bool) {
         let error = error as NSError
-        // Stopping a load, or handing a link to another app, is not a failure.
+        // Stopping a load, handing a link to another app and playing a media file are not failures.
         let wasCancelled = error.domain == NSURLErrorDomain && error.code == NSURLErrorCancelled
-        let wasInterrupted = error.domain == "WebKitErrorDomain" && error.code == 102
-        guard !wasCancelled, !wasInterrupted else { return }
-        if let failedURL = error.userInfo[NSURLErrorFailingURLErrorKey] as? URL {
-            requestedURL = failedURL
+        let isHarmless = error.domain == "WebKitErrorDomain" && [102, 204].contains(error.code)
+        if wasCancelled || isHarmless {
+            // A newer load may have replaced this one. Only undo the address if none did.
+            if beforeOpening, navigation === requestedNavigation {
+                url = committedURL
+                if committedURL == nil { goHome() }
+            }
+            return
         }
+        guard beforeOpening else { return }
+        let failedURL = error.userInfo[NSURLErrorFailingURLErrorKey] as? URL ?? requestedURL
+        requestedURL = failedURL
+        url = failedURL
+        isSecure = false
         errorMessage = error.localizedDescription
         expandToolbars()
     }
@@ -180,22 +281,21 @@ extension BrowserTab: WKNavigationDelegate {
         decidePolicyFor navigationAction: WKNavigationAction,
         decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void
     ) {
-        guard let url = navigationAction.request.url else {
+        guard let url = navigationAction.request.url, let scheme = url.scheme?.lowercased() else {
             decisionHandler(.allow)
             return
         }
-        let isTap = navigationAction.navigationType == .linkActivated
+        let isLink = navigationAction.navigationType == .linkActivated
 
-        // Links such as mailto: belong to other apps. Only follow them on a tap.
-        let otherApps = ["mailto", "tel", "sms", "facetime", "maps", "itms-apps"]
-        if let scheme = url.scheme?.lowercased(), otherApps.contains(scheme) {
-            if isTap { UIApplication.shared.open(url) }
+        // Links such as mailto: belong to other apps. Scripts can fake a tap, so ask first.
+        guard ["http", "https", "about", "data", "blob"].contains(scheme) else {
+            if isLink, webView.window != nil { appLink = url }
             decisionHandler(.cancel)
             return
         }
 
         // Command-click opens a background tab.
-        if #available(iOS 18.4, *), isTap, navigationAction.modifierFlags.contains(.command) {
+        if #available(iOS 18.4, *), isLink, navigationAction.modifierFlags.contains(.command) {
             let tab = BrowserTab()
             tab.load(url)
             openTab?(tab, false)
@@ -212,6 +312,15 @@ extension BrowserTab: WKNavigationDelegate {
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         scrollAnchor = 0
+        requestedNavigation = nil
+        committedURL = webView.url
+        url = webView.url
+        updateSecurity(hasOnlySecureContent: webView.hasOnlySecureContent)
+        if wantsFocus { focusPage() }
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        loadIcon()
     }
 
     func webView(
@@ -219,15 +328,26 @@ extension BrowserTab: WKNavigationDelegate {
         didFailProvisionalNavigation navigation: WKNavigation!,
         withError error: Error
     ) {
-        show(error)
+        loadFailed(navigation, with: error, beforeOpening: true)
     }
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
-        show(error)
+        loadFailed(navigation, with: error, beforeOpening: false)
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
-        webView.reload()
+        // Off screen, wait until the tab is needed. On screen, try once, then say so.
+        guard webView.window != nil else {
+            needsReload = true
+            return
+        }
+        if Date.now.timeIntervalSince(lastCrash) < 30 {
+            requestedURL = committedURL
+            errorMessage = "The page keeps running out of memory."
+        } else {
+            webView.reload()
+        }
+        lastCrash = .now
     }
 }
 
@@ -241,7 +361,12 @@ extension BrowserTab: WKUIDelegate {
     ) -> WKWebView? {
         let tab = BrowserTab()
         let newWebView = tab.makeWebView(configuration)
+        tab.url = URL(string: "about:blank")
         openTab?(tab, true)
         return newWebView
+    }
+
+    func webViewDidClose(_ webView: WKWebView) {
+        closeTab?(self)
     }
 }

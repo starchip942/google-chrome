@@ -1,11 +1,14 @@
 import SwiftUI
 import UIKit
+import WebKit
 
 /// The open tabs, and which screen is showing: a page, the tab grid, or a move between them.
 @MainActor
 final class BrowserStore: ObservableObject {
     @Published private(set) var tabs: [BrowserTab]
-    @Published private(set) var selectedTab: BrowserTab
+    @Published private(set) var selectedTab: BrowserTab {
+        didSet { selectedTab.becameVisible() }
+    }
     @Published var showsSettings = false
     @Published private(set) var isEditing = false
 
@@ -34,6 +37,19 @@ final class BrowserStore: ObservableObject {
         tabs = [tab]
         selectedTab = tab
         connect(tab)
+        clearCaches()
+    }
+
+    /// Cookies and website data stay, so sites keep working. Copies of visited pages don't.
+    func clearCaches() {
+        WKWebsiteDataStore.default().removeData(
+            ofTypes: [
+                WKWebsiteDataTypeDiskCache, WKWebsiteDataTypeMemoryCache,
+                WKWebsiteDataTypeFetchCache, WKWebsiteDataTypeServiceWorkerRegistrations,
+            ],
+            modifiedSince: .distantPast,
+            completionHandler: {}
+        )
     }
 
     // MARK: Address bar
@@ -46,7 +62,7 @@ final class BrowserStore: ObservableObject {
 
     func stopEditing() {
         guard isEditing else { return }
-        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        dismissKeyboard()
         withAnimation(Motion.editing) { isEditing = false }
         selectedTab.focusPage()
     }
@@ -54,6 +70,16 @@ final class BrowserStore: ObservableObject {
     func submit(_ text: String) {
         selectedTab.open(text)
         stopEditing()
+    }
+
+    func search(_ text: String) {
+        guard let url = GoogleURL.search(text) else { return }
+        selectedTab.load(url)
+        stopEditing()
+    }
+
+    private func dismissKeyboard() {
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
     }
 
     // MARK: Tabs
@@ -104,6 +130,7 @@ final class BrowserStore: ObservableObject {
     }
 
     private func connect(_ tab: BrowserTab) {
+        tab.closeTab = { [weak self] tab in self?.close(tab) }
         tab.openTab = { [weak self] newTab, switchToIt in
             guard let self else { return }
             if switchToIt, self.isExpanded, !self.isMoving {
@@ -121,7 +148,7 @@ final class BrowserStore: ObservableObject {
 
         if gridIsMounted {
             withAnimation { tabs.append(tab) }
-            closeGrid(showing: tab)
+            closeGrid(showing: tab, startEditing: startEditing)
             return
         }
 
@@ -168,7 +195,10 @@ final class BrowserStore: ObservableObject {
         guard !gridIsMounted, !isMoving else { return }
         isMoving = true
         leavePage()
+        dismissKeyboard()
         selectedTab.expandToolbars()
+        coveredPage = nil
+        newTabHasSettled = true
         gridIsMounted = true
         afterLayout {
             withAnimation(self.motion(Motion.openGrid)) {
@@ -180,7 +210,7 @@ final class BrowserStore: ObservableObject {
         }
     }
 
-    private func closeGrid(showing tab: BrowserTab) {
+    private func closeGrid(showing tab: BrowserTab, startEditing: Bool = false) {
         isMoving = true
         selectedTab = tab
         pageIsVisible = true
@@ -190,6 +220,11 @@ final class BrowserStore: ObservableObject {
             } completion: {
                 self.gridIsMounted = false
                 self.isMoving = false
+                if startEditing {
+                    self.startEditing()
+                } else {
+                    self.selectedTab.focusPage()
+                }
             }
         }
     }

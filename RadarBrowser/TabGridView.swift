@@ -6,13 +6,18 @@ struct TabGridView: View {
     static let space = "grid"
 
     @ObservedObject var store: BrowserStore
+    let isCompact: Bool
 
     var body: some View {
         VStack(spacing: 0) {
-            Text(store.tabs.count == 1 ? "1 Tab" : "\(store.tabs.count) Tabs")
-                .font(.headline)
-                .frame(maxWidth: .infinity)
-                .frame(height: 52)
+            ZStack {
+                TabCountPill(count: store.tabs.count)
+                if !isCompact {
+                    doneButton.frame(maxWidth: .infinity, alignment: .trailing)
+                }
+            }
+            .padding(.horizontal, 16)
+            .frame(height: 52)
 
             GeometryReader { proxy in
                 let columns = columnCount(for: proxy.size.width)
@@ -38,37 +43,78 @@ struct TabGridView: View {
                 }
             }
 
-            HStack {
-                Color.clear.frame(width: 64, height: 1)
-                Spacer()
-                Button { store.newTab() } label: {
-                    Image(systemName: "plus.circle.fill")
-                        .font(.system(size: 34))
-                        .symbolRenderingMode(.palette)
-                        .foregroundStyle(Color.white, Color.gridCell)
-                        .frame(width: 48, height: 48)
-                        .contentShape(Circle())
+            if isCompact {
+                ZStack {
+                    NewTabButton(diameter: 38, icon: 24) { store.newTab() }
+                    doneButton.frame(maxWidth: .infinity, alignment: .trailing)
                 }
-                .buttonStyle(.plain)
-                .hoverEffect()
-                .accessibilityLabel("New Tab")
-                Spacer()
-                Button("Done") { store.select(store.selectedTab) }
-                    .fontWeight(.semibold)
-                    .foregroundStyle(Color.white)
-                    .frame(width: 64, height: 44)
-                    .contentShape(Rectangle())
-                    .hoverEffect()
+                .padding(.horizontal, 16)
+                .frame(height: 44)
             }
-            .padding(.horizontal, 16)
-            .frame(height: 52)
+        }
+        .overlay(alignment: .bottomTrailing) {
+            if !isCompact {
+                NewTabButton(diameter: 52, icon: 34) { store.newTab() }
+                    .padding(20)
+            }
         }
         .coordinateSpace(.named(Self.space))
         .environment(\.colorScheme, .dark)
     }
 
+    private var doneButton: some View {
+        Button("Done") { store.select(store.selectedTab) }
+            .font(.system(size: 17, weight: .bold))
+            .foregroundStyle(Color.white)
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
+            .hoverEffect()
+    }
+
     private func columnCount(for width: CGFloat) -> Int {
         width < 500 ? 2 : width < 1000 ? 3 : 4
+    }
+}
+
+/// The white pill with the number of tabs at the top of the grid.
+private struct TabCountPill: View {
+    let count: Int
+
+    var body: some View {
+        Text("\(count)")
+            .font(.system(size: 13, weight: .semibold))
+            .minimumScaleFactor(0.1)
+            .lineLimit(1)
+            .frame(width: 15, height: 15)
+            .frame(width: 24, height: 24)
+            .overlay { RoundedRectangle(cornerRadius: 5).strokeBorder(lineWidth: 2) }
+            .foregroundStyle(Color.black)
+            .frame(width: 65, height: 40)
+            .background(Color.white, in: RoundedRectangle(cornerRadius: 13))
+            .padding(2)
+            .background(Color.white.opacity(0.15), in: RoundedRectangle(cornerRadius: 15))
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(count) open tabs")
+    }
+}
+
+private struct NewTabButton: View {
+    let diameter: CGFloat
+    let icon: CGFloat
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "plus")
+                .font(.system(size: icon))
+                .foregroundStyle(Color.black)
+                .frame(width: diameter, height: diameter)
+                .background(Color.gridBlue, in: Circle())
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .hoverEffect(.lift)
+        .accessibilityLabel("New Tab")
     }
 }
 
@@ -80,16 +126,17 @@ private struct TabCell: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 4) {
+                SiteIcon(tab: tab)
+                    .padding(.leading, 9)
                 Text(tab.title)
-                    .font(.system(size: 13, weight: .medium))
+                    .font(.subheadline)
                     .foregroundStyle(Color.white)
                     .lineLimit(1)
-                    .padding(.leading, 12)
                 Spacer(minLength: 0)
                 Button { store.close(tab) } label: {
                     Image(systemName: "xmark")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(Color.white.opacity(0.7))
+                        .font(.system(size: 13))
+                        .foregroundStyle(Color.closeIcon)
                         .frame(width: 40, height: Metrics.cellHeader)
                         .contentShape(Rectangle())
                 }
@@ -115,15 +162,17 @@ private struct TabCell: View {
                 }
         }
         .aspectRatio(3 / 4, contentMode: .fit)
-        .background(Color.gridCell)
+        .background(Color.toolbar)
         .clipShape(RoundedRectangle(cornerRadius: Metrics.cellCorner))
         .overlay {
             if isSelected {
-                RoundedRectangle(cornerRadius: Metrics.cellCorner + 5)
-                    .strokeBorder(Color.accentColor, lineWidth: 3)
-                    .padding(-5)
+                // A 5 point ring with a 2 point gap around the cell.
+                RoundedRectangle(cornerRadius: Metrics.cellCorner + 7)
+                    .strokeBorder(Color.gridBlue, lineWidth: 5)
+                    .padding(-7)
             }
         }
+        .shadow(color: .black.opacity(0.5), radius: 4)
         .contentShape(RoundedRectangle(cornerRadius: Metrics.cellCorner))
         .onTapGesture { store.select(tab) }
         .hoverEffect(.lift)

@@ -6,15 +6,26 @@ struct OmniboxView: View {
     let store: BrowserStore
     let layout: BrowserLayout
 
-    @State private var text = ""
+    @State private var text: String
     @State private var trends: [String] = []
     @State private var highlighted: Int?
+
+    init(store: BrowserStore, layout: BrowserLayout) {
+        self.store = store
+        self.layout = layout
+        _text = State(initialValue: Self.address(of: store.selectedTab) ?? "")
+    }
+
+    /// The open page's address, if it is one that can be typed.
+    private static func address(of tab: BrowserTab) -> String? {
+        guard !tab.showsHome, let url = tab.url, ["http", "https"].contains(url.scheme) else { return nil }
+        return url.absoluteString
+    }
 
     /// What was typed comes first, then the trends that match it.
     private var suggestions: [Suggestion] {
         let query = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        let currentAddress = store.selectedTab.showsHome ? nil : store.selectedTab.url?.absoluteString
-        if query.isEmpty || query == currentAddress {
+        if query.isEmpty || query == Self.address(of: store.selectedTab) {
             return trends.map { Suggestion(text: $0, isTrend: true) }
         }
         let matches = trends.filter {
@@ -79,55 +90,62 @@ struct OmniboxView: View {
         .frame(maxWidth: layout == .phone ? .infinity : Metrics.locationBarMaxWidth + 80)
         .frame(maxWidth: .infinity)
         .background(Color.page.ignoresSafeArea())
-        .onAppear {
-            if !store.selectedTab.showsHome {
-                text = store.selectedTab.url?.absoluteString ?? ""
-            }
-        }
         .onChange(of: text) { highlighted = nil }
         .task { trends = await Trends.shared.current() }
     }
 
     private func row(_ suggestion: Suggestion, isHighlighted: Bool) -> some View {
         HStack(spacing: 0) {
-            Button { store.submit(suggestion.text) } label: {
-                HStack(spacing: 16) {
+            Button { open(suggestion) } label: {
+                HStack(spacing: 14) {
                     Image(systemName: suggestion.isTrend ? "chart.line.uptrend.xyaxis" : "magnifyingglass")
-                        .font(.system(size: 16))
-                        .foregroundStyle(Color.icon)
-                        .frame(width: 24)
+                        .font(.system(size: 18))
+                        .foregroundStyle(isHighlighted ? Color.white : Color.icon)
+                        .frame(width: 30)
                     Text(suggestion.text)
                         .font(.system(size: 17))
-                        .foregroundStyle(Color.primary)
+                        .foregroundStyle(isHighlighted ? Color.white : Color.primary)
                         .lineLimit(1)
                     Spacer(minLength: 0)
                 }
-                .padding(.leading, 20)
-                .frame(minHeight: 50)
+                .padding(.leading, 17)
+                .frame(minHeight: Metrics.suggestionRow)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             if suggestion.isTrend {
                 Button { text = suggestion.text } label: {
                     Image(systemName: "arrow.up.backward")
-                        .foregroundStyle(Color.icon)
-                        .frame(width: 50, height: 50)
+                        .foregroundStyle(isHighlighted ? Color.white : Color.highlight)
+                        .frame(width: 52, height: Metrics.suggestionRow)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Edit \(suggestion.text)")
             }
         }
-        .background(Color.field.opacity(isHighlighted ? 1 : 0), in: RoundedRectangle(cornerRadius: 10))
+        .background(Color.highlight.opacity(isHighlighted ? 1 : 0))
+        .overlay(alignment: .bottom) {
+            Divider().padding(.leading, 61)
+        }
         .hoverEffect(.highlight)
         .accessibilityElement(children: .contain)
     }
 
     private func submit() {
         if let highlighted, suggestions.indices.contains(highlighted) {
-            store.submit(suggestions[highlighted].text)
+            open(suggestions[highlighted])
         } else {
             store.submit(text)
+        }
+    }
+
+    /// A trend is always a search, even if it looks like an address.
+    private func open(_ suggestion: Suggestion) {
+        if suggestion.isTrend {
+            store.search(suggestion.text)
+        } else {
+            store.submit(suggestion.text)
         }
     }
 

@@ -17,8 +17,12 @@ struct TopBar: View {
             if layout != .phone {
                 ToolbarButton.back(tab)
                 ToolbarButton.forward(tab)
-                ToolbarButton(title: "Reload", icon: "arrow.clockwise", action: tab.reload)
-                    .disabled(tab.showsHome)
+                ToolbarButton(
+                    title: tab.isLoading ? "Stop" : "Reload",
+                    icon: tab.isLoading ? "xmark" : "arrow.clockwise",
+                    action: tab.isLoading ? tab.stop : tab.reload
+                )
+                .disabled(tab.showsHome)
                 Spacer(minLength: 0)
             }
             if !tab.showsHome {
@@ -37,6 +41,9 @@ struct TopBar: View {
         .frame(maxWidth: .infinity)
         .frame(height: height)
         .overlay(alignment: .bottom) {
+            Color.toolbarLine.frame(height: 0.5)
+        }
+        .overlay(alignment: .bottom) {
             ProgressBar(progress: tab.progress, isLoading: tab.isLoading && !tab.showsHome)
         }
     }
@@ -51,11 +58,11 @@ struct TopBar: View {
                 }
             } label: {
                 HStack(spacing: 5) {
-                    Image(systemName: tab.url?.scheme == "https" ? "lock.fill" : "info.circle")
+                    Image(systemName: tab.isSecure ? "lock.fill" : "info.circle")
                         .font(.system(size: 12))
                         .foregroundStyle(Color.icon)
                     Text(tab.displayHost)
-                        .font(.system(size: 17))
+                        .font(.system(size: 16, weight: .medium))
                         .foregroundStyle(Color.primary)
                         .lineLimit(1)
                         .truncationMode(.head)
@@ -66,20 +73,21 @@ struct TopBar: View {
                 .background(Color.field.opacity(isCollapsed ? 0 : 1), in: Capsule())
                 .contentShape(Capsule())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(LocationBarStyle())
             .hoverEffect()
             .accessibilityLabel("Address bar")
             .accessibilityValue(tab.displayHost)
 
-            if layout == .phone, !isCollapsed {
-                Button(action: tab.isLoading ? tab.stop : tab.reload) {
-                    Image(systemName: tab.isLoading ? "xmark" : "arrow.clockwise")
+            if !isCollapsed, let url = tab.url {
+                ShareLink(item: url) {
+                    Image(systemName: "square.and.arrow.up")
                         .font(.system(size: 17))
-                        .foregroundStyle(Color.icon)
-                        .frame(width: 44, height: 44)
+                        .foregroundStyle(Color.closeIcon)
+                        .frame(width: 44, height: 42)
                         .contentShape(Rectangle())
                 }
-                .accessibilityLabel(tab.isLoading ? "Stop" : "Reload")
+                .hoverEffect()
+                .accessibilityLabel("Share")
                 .frame(maxWidth: .infinity, alignment: .trailing)
             }
         }
@@ -108,7 +116,7 @@ struct BottomBar: View {
         }
         .padding(.horizontal, 10)
         .frame(height: Metrics.bottomBar)
-        .overlay(alignment: .top) { Divider() }
+        .overlay(alignment: .top) { Color.toolbarLine.frame(height: 0.5) }
     }
 }
 
@@ -119,7 +127,7 @@ struct ToolbarButton: View {
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: icon).font(.system(size: 21))
+            Image(systemName: icon).font(.system(size: Metrics.toolbarIcon))
         }
         .buttonStyle(ToolbarButtonStyle())
         .accessibilityLabel(title)
@@ -148,10 +156,12 @@ struct TabsButton: View {
     var body: some View {
         Button(action: store.openGrid) {
             Text(store.tabs.count > 99 ? ":)" : "\(store.tabs.count)")
-                .font(.system(size: 12, weight: .bold))
-                .monospacedDigit()
-                .frame(width: 21, height: 21)
-                .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(lineWidth: 2) }
+                .font(.system(size: 13, weight: .semibold))
+                .minimumScaleFactor(0.1)
+                .lineLimit(1)
+                .frame(width: 14, height: 14)
+                .frame(width: 22, height: 22)
+                .overlay { RoundedRectangle(cornerRadius: 5).strokeBorder(lineWidth: 2) }
         }
         .buttonStyle(ToolbarButtonStyle())
         .accessibilityLabel("Show tabs")
@@ -165,11 +175,20 @@ struct ToolbarButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .foregroundStyle(Color.icon)
-            .opacity(isEnabled ? (configuration.isPressed ? 0.4 : 1) : 0.3)
+            .opacity(isEnabled ? (configuration.isPressed ? 0.5 : 1) : 0.4)
             .frame(width: 48, height: 44)
             .contentShape(Rectangle())
             .contentShape(.hoverEffect, RoundedRectangle(cornerRadius: 13))
             .hoverEffect()
+    }
+}
+
+/// Darkens the address bar while it is pressed, as Chrome does.
+private struct LocationBarStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .overlay { Capsule().fill(Color.black.opacity(configuration.isPressed ? 0.07 : 0)) }
+            .animation(.linear(duration: configuration.isPressed ? 0.1 : 0.2), value: configuration.isPressed)
     }
 }
 
@@ -196,21 +215,39 @@ struct TabStrip: View {
     @ObservedObject var store: BrowserStore
 
     var body: some View {
-        HStack(spacing: 0) {
+        GeometryReader { proxy in
+            let room = proxy.size.width - 32 - 50
+            let count = CGFloat(store.tabs.count)
+            let width = min(max((room - (count - 1) * 6) / count, 132), 233)
             ScrollViewReader { scroll in
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 4) {
-                        ForEach(store.tabs) { tab in
-                            TabStripItem(store: store, tab: tab, isSelected: tab === store.selectedTab)
+                HStack(spacing: 4) {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            ForEach(store.tabs) { tab in
+                                TabStripItem(store: store, tab: tab, isSelected: tab === store.selectedTab)
+                                    .frame(width: width, height: 40)
+                            }
                         }
                     }
-                    .padding(.horizontal, 8)
+                    .frame(maxWidth: count * (width + 6) - 6)
+                    Button { store.newTab() } label: {
+                        Image(systemName: "plus")
+                            .font(.system(size: 18))
+                            .foregroundStyle(Color.closeIcon)
+                            .frame(width: 36, height: 36)
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .hoverEffect()
+                    .accessibilityLabel("New Tab")
+                    Spacer(minLength: 0)
                 }
                 .onChange(of: store.selectedTab.id) { _, id in
                     withAnimation { scroll.scrollTo(id) }
                 }
             }
-            ToolbarButton(title: "New Tab", icon: "plus") { store.newTab() }
+            .padding(.horizontal, 16)
+            .padding(.top, 4)
         }
         .frame(height: 44)
         .background(Color.tabStrip.ignoresSafeArea(edges: .top))
@@ -223,32 +260,66 @@ private struct TabStripItem: View {
     let isSelected: Bool
 
     var body: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: 8) {
             Button { store.select(tab) } label: {
-                Text(tab.title)
-                    .font(.system(size: 14))
-                    .foregroundStyle(Color.primary)
-                    .lineLimit(1)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-                    .contentShape(Rectangle())
+                HStack(spacing: 8) {
+                    SiteIcon(tab: tab)
+                    Text(tab.title)
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(isSelected ? Color.primary : Color.closeIcon)
+                        .lineLimit(1)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityAddTraits(isSelected ? .isSelected : [])
             Button { store.close(tab) } label: {
                 Image(systemName: "xmark")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(Color.icon)
-                    .frame(width: 32, height: 36)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(Color.closeIcon)
+                    .frame(width: 36, height: 36)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .hoverEffect()
             .accessibilityLabel("Close \(tab.title)")
         }
-        .padding(.leading, 14)
-        .padding(.trailing, 2)
-        .frame(width: 210, height: 36)
-        .background(Color.page.opacity(isSelected ? 1 : 0), in: RoundedRectangle(cornerRadius: 10))
+        .padding(.leading, 12)
+        .background(
+            Color.toolbar.opacity(isSelected ? 1 : 0),
+            in: UnevenRoundedRectangle(topLeadingRadius: 16, topTrailingRadius: 16)
+        )
+        .overlay(alignment: .trailing) {
+            if !isSelected {
+                Capsule()
+                    .fill(Color.closeIcon.opacity(0.3))
+                    .frame(width: 2, height: 18)
+                    .offset(x: 4)
+            }
+        }
         .hoverEffect(.highlight)
+    }
+}
+
+/// The site's own icon, or a globe.
+struct SiteIcon: View {
+    @ObservedObject var tab: BrowserTab
+
+    var body: some View {
+        Group {
+            if let icon = tab.icon, !tab.showsHome {
+                Image(uiImage: icon)
+                    .resizable()
+                    .scaledToFit()
+                    .clipShape(RoundedRectangle(cornerRadius: 3))
+            } else {
+                Image(systemName: "globe")
+                    .font(.system(size: 15))
+                    .foregroundStyle(Color.closeIcon)
+            }
+        }
+        .frame(width: 16, height: 16)
+        .accessibilityHidden(true)
     }
 }
