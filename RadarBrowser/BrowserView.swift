@@ -31,7 +31,7 @@ struct BrowserView: View {
             PageView(store: store, tab: store.selectedTab, layout: layout)
                 .opacity(store.pageIsVisible ? 1 : 0)
                 .allowsHitTesting(store.isExpanded)
-                .accessibilityHidden(!store.isExpanded)
+                .accessibilityHidden(!store.isExpanded || store.isEditing)
                 .ignoresSafeArea(.keyboard)
             if store.isEditing {
                 OmniboxView(store: store, layout: layout)

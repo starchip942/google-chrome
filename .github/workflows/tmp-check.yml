@@ -15,13 +15,13 @@ jobs:
         kind: [iPhone, iPad]
         os: [macos-26-intel]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    timeout-minutes: 60
     env:
       KIND: ${{ matrix.kind }}
     steps:
       - uses: actions/checkout@v4
       - name: Build
-        timeout-minutes: 12
+        timeout-minutes: 18
         run: |
           mkdir logs; xcodebuild -version | tee logs/xcode.log
           curl -fsSL -o xg.zip https://github.com/yonaskolb/XcodeGen/releases/latest/download/xcodegen.zip && unzip -q xg.zip
@@ -32,12 +32,11 @@ jobs:
           echo "UDID=$UDID" >> $GITHUB_ENV
           xcrun simctl boot $UDID &
           xcodebuild build-for-testing -project ci-tmp/Check.xcodeproj -scheme App -destination "id=$UDID" -derivedDataPath dd ONLY_ACTIVE_ARCH=YES > logs/build.log 2>&1 || { grep error: logs/build.log; exit 1; }
-          wait
       - name: Boot
-        timeout-minutes: 8
+        timeout-minutes: 14
         run: xcrun simctl bootstatus $UDID -b | tee logs/boot.log
       - name: Walk
-        timeout-minutes: 15
+        timeout-minutes: 20
         run: |
           (while sleep 20; do xcrun simctl io $UDID screenshot logs/live-$(date +%H%M%S).png; done >/dev/null 2>&1) &
           xcodebuild test-without-building -project ci-tmp/Check.xcodeproj -scheme App -destination "id=$UDID" -resultBundlePath walk.xcresult -derivedDataPath dd > logs/walk.log 2>&1

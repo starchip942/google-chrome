@@ -208,6 +208,14 @@ private struct OmniboxField: UIViewRepresentable {
             DispatchQueue.main.async { field.selectAll(nil) }
         }
 
+        func textField(
+            _ field: UITextField, shouldChangeCharactersIn range: NSRange, replacementString string: String
+        ) -> Bool {
+            guard string == "\u{1B}" else { return true }
+            parent.cancel()
+            return false
+        }
+
         func textFieldShouldReturn(_ field: UITextField) -> Bool {
             parent.submit()
             return false
@@ -231,6 +239,20 @@ private struct OmniboxField: UIViewRepresentable {
             ]
             commands.forEach { $0.wantsPriorityOverSystemBehavior = true }
             return commands
+        }
+
+        // iOS does not always send Escape as a key command while text is being edited.
+        override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+            if presses.contains(where: { $0.key?.keyCode == .keyboardEscape }) {
+                cancel()
+            } else {
+                super.pressesBegan(presses, with: event)
+            }
+        }
+
+        override func accessibilityPerformEscape() -> Bool {
+            cancel()
+            return true
         }
 
         @objc private func cancelEditing() { cancel() }
