@@ -4,44 +4,51 @@ on:
     branches: [claude/project-thread-xoeww3]
 permissions:
   contents: read
+concurrency:
+  group: tmp-check
+  cancel-in-progress: true
 jobs:
-  check:
-    runs-on: macos-26-intel
-    timeout-minutes: 50
+  walk:
+    strategy:
+      fail-fast: false
+      matrix:
+        kind: [iPhone, iPad]
+        os: [macos-26, macos-26-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    env:
+      KIND: ${{ matrix.kind }}
     steps:
       - uses: actions/checkout@v4
-      - name: Device build
+      - name: Build
+        timeout-minutes: 12
         run: |
-          xcodebuild -version
-          xcodebuild build -project RadarBrowser.xcodeproj -scheme RadarBrowser -configuration Release -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO -quiet 2>&1 | tee device.log
-          exit ${PIPESTATUS[0]}
-      - name: Package
-        run: |
-          mkdir Payload && cp -R build/Build/Products/Release-iphoneos/RadarBrowser.app Payload/
-          zip -qry RadarBrowser-unsigned.ipa Payload && ls -l RadarBrowser-unsigned.ipa
-      - uses: actions/upload-artifact@v4
-        with:
-          name: RadarBrowser-unsigned
-          path: RadarBrowser-unsigned.ipa
-      - name: UI walk
-        if: always()
-        run: |
+          mkdir logs; xcodebuild -version | tee logs/xcode.log
           which xcodegen || brew install xcodegen
-          cd ci-tmp && xcodegen
-          xcrun simctl list devices available | grep -E 'iPhone|iPad' | head -30
-          PH=$(xcrun simctl list devices available | grep -oE 'iPhone [0-9]+ \(' | tail -1 | sed 's/ ($//')
-          PD=$(xcrun simctl list devices available | grep -oE 'iPad (Pro|Air) 1[13]-inch \([^)]*\)' | tail -1)
-          for D in "$PH" "$PD"; do
-            N=${D%% *}
-            xcodebuild test -project Check.xcodeproj -scheme App -destination "platform=iOS Simulator,name=$D" -resultBundlePath $N.xcresult -derivedDataPath dd 2>&1 | grep -E 'error:|warning: .*swift|Test Case|failed|TEST|XCTAssert' | tee $N.log
-            xcrun xcresulttool export attachments --path $N.xcresult --output-path shots-$N
-          done
-          cat *.log
+          (cd ci-tmp && xcodegen)
+          xcrun simctl list devices available > logs/devices.log
+          if [ $KIND = iPhone ]; then P='iPhone [0-9]+ \('; else P='iPad (Pro|Air) 1[13]-inch \([^)]*\)'; fi
+          UDID=$(grep -E "$P" logs/devices.log | tail -1 | tee /dev/stderr | grep -oE '[0-9A-F]{8}-[0-9A-F-]{27}')
+          echo "UDID=$UDID" >> $GITHUB_ENV
+          xcrun simctl boot $UDID &
+          xcodebuild build-for-testing -project ci-tmp/Check.xcodeproj -scheme App -destination "id=$UDID" -derivedDataPath dd ONLY_ACTIVE_ARCH=YES > logs/build.log 2>&1 || { grep error: logs/build.log; exit 1; }
+          wait
+      - name: Boot
+        timeout-minutes: 8
+        run: xcrun simctl bootstatus $UDID -b | tee logs/boot.log
+      - name: Walk
+        timeout-minutes: 15
+        run: |
+          (while sleep 20; do xcrun simctl io $UDID screenshot logs/live-$(date +%H%M%S).png; done >/dev/null 2>&1) &
+          xcodebuild test-without-building -project ci-tmp/Check.xcodeproj -scheme App -destination "id=$UDID" -resultBundlePath walk.xcresult -derivedDataPath dd > logs/walk.log 2>&1
+      - name: Collect
+        if: always()
+        timeout-minutes: 4
+        run: |
+          grep -E 'error:|Test Case|TEST' logs/walk.log
+          xcrun xcresulttool export attachments --path walk.xcresult --output-path logs/shots
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: check
-          path: |
-            device.log
-            ci-tmp/*.log
-            ci-tmp/shots-*
+          name: check-${{ matrix.kind }}-${{ matrix.os }}
+          path: logs
