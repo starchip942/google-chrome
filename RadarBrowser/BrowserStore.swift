@@ -117,6 +117,7 @@ final class BrowserStore: ObservableObject {
     func close(_ tab: BrowserTab) {
         guard !isMoving, let index = tabs.firstIndex(where: { $0 === tab }) else { return }
         tab.stop()
+        dismissKeyboard()
         isEditing = false
         withAnimation(gridIsMounted ? .default : nil) {
             tabs.remove(at: index)
