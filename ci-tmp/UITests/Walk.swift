@@ -43,7 +43,12 @@ final class Walk: XCTestCase {
         tap("Address bar"); sleep(2); shot("07-edit-url")
         let cancel = app.buttons["Cancel"].firstMatch; cancel.tap(); sleep(2)
         tap("New Tab"); usleep(150000); shot("09-newtab-moving"); sleep(2); shot("10-newtab")
-        app.typeKey("l", modifierFlags: .command); sleep(2); shot("11-cmd-l")
+        for attempt in 1...3 {
+            app.typeKey("l", modifierFlags: .command)
+            if cancel.waitForExistence(timeout: 12) { break }
+            XCTFail("Command-L did nothing, attempt \(attempt)")
+        }
+        sleep(2); shot("11-cmd-l")
         app.typeKey(.downArrow, modifierFlags: []); app.typeKey(.downArrow, modifierFlags: []); sleep(1); shot("12-arrows")
         app.typeText("https://en.wikipedia.org/wiki/Otter\n"); sleep(7); shot("13-wiki")
         app.webViews.firstMatch.swipeUp(); sleep(2); shot("14-scrolled")

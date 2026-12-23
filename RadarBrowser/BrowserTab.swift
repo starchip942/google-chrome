@@ -19,6 +19,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     @Published private(set) var errorMessage: String?
     @Published private(set) var toolbarsCollapsed = false
     @Published var snapshot: UIImage?
+    /// The page is back on screen but not drawn yet, so its picture stands in for it.
+    @Published private(set) var isRepainting = false
     /// A link that wants to open another app, waiting for a yes.
     @Published var appLink: URL?
     @Published private var webCanGoBack = false
@@ -35,6 +37,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     private var iconHost: String?
     private var wantsFocus = false
     private var needsReload = false
+    private var repaintRound = UUID()
     private var lastCrash = Date.distantPast
     private var scrollAnchor: CGFloat = 0
     private var observers: Set<AnyCancellable> = []
@@ -130,9 +133,32 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
 
     /// Call when the tab comes on screen. Loads the page again if iOS dropped it.
     func becameVisible() {
+        showPictureUntilDrawn()
         guard needsReload else { return }
         needsReload = false
         webView?.reload()
+    }
+
+    /// WebKit throws away the drawing of a page that is off screen and needs a moment to redo it.
+    private func showPictureUntilDrawn() {
+        guard let webView, webView.window == nil, !showsHome, errorMessage == nil, snapshot != nil else { return }
+        let round = UUID()
+        repaintRound = round
+        isRepainting = true
+        let finish = { [weak self] in
+            guard let self, self.repaintRound == round else { return }
+            self.isRepainting = false
+        }
+        // Frame callbacks only run once the page is being drawn again.
+        webView.callAsyncJavaScript(
+            "await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))",
+            in: nil,
+            in: .defaultClient
+        ) { _ in finish() }
+        Task {
+            try? await Task.sleep(for: .seconds(4))
+            finish()
+        }
     }
 
     func load(_ url: URL) {

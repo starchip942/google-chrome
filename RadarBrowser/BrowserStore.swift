@@ -95,6 +95,7 @@ final class BrowserStore: ObservableObject {
         } else if tab !== selectedTab {
             leavePage()
             selectedTab = tab
+            focusPageAfterLayout()
         } else {
             stopEditing()
         }
@@ -129,6 +130,7 @@ final class BrowserStore: ObservableObject {
             }
         }
         cellFrames[tab.id] = nil
+        focusPageAfterLayout()
     }
 
     private func connect(_ tab: BrowserTab) {
@@ -180,7 +182,15 @@ final class BrowserStore: ObservableObject {
 
     private func leavePage() {
         takeSnapshot()
+        // A page that leaves the screen while it has the focus would keep swallowing shortcuts.
+        dismissKeyboard()
         isEditing = false
+    }
+
+    private func focusPageAfterLayout() {
+        afterLayout {
+            if !self.isEditing, self.isExpanded, !self.showsSettings { self.selectedTab.focusPage() }
+        }
     }
 
     // MARK: Tab grid
@@ -197,7 +207,6 @@ final class BrowserStore: ObservableObject {
         guard !gridIsMounted, !isMoving else { return }
         isMoving = true
         leavePage()
-        dismissKeyboard()
         selectedTab.expandToolbars()
         coveredPage = nil
         newTabHasSettled = true

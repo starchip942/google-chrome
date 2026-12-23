@@ -149,6 +149,17 @@ private struct PageView: View {
                     .opacity(tab.showsHome ? 0 : 1)
                     .accessibilityHidden(tab.showsHome)
             }
+            if tab.isRepainting, let snapshot = tab.snapshot {
+                Color.page
+                    .overlay(alignment: .top) {
+                        Image(uiImage: snapshot)
+                            .resizable()
+                            .scaledToFill()
+                    }
+                    .clipped()
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
             if tab.showsHome {
                 HomeView(store: store, layout: layout)
             } else if let message = tab.errorMessage {
@@ -285,29 +296,10 @@ private struct WebView: UIViewRepresentable {
     /// Sites follow this one, not the dark tab grid.
     let scheme: ColorScheme
 
-    func makeUIView(context: Context) -> Container { Container(webView) }
+    func makeUIView(context: Context) -> WKWebView { webView }
 
-    func updateUIView(_ uiView: Container, context: Context) {
+    func updateUIView(_ webView: WKWebView, context: Context) {
         webView.overrideUserInterfaceStyle = scheme == .dark ? .dark : .light
-    }
-
-    /// Keeps the web view's size until there is a real one, because a page that has been squeezed
-    /// to nothing can stay blank.
-    final class Container: UIView {
-        private let webView: WKWebView
-
-        init(_ webView: WKWebView) {
-            self.webView = webView
-            super.init(frame: webView.frame)
-            addSubview(webView)
-        }
-
-        required init?(coder: NSCoder) { fatalError("Not used") }
-
-        override func layoutSubviews() {
-            super.layoutSubviews()
-            if webView.superview === self, !bounds.isEmpty { webView.frame = bounds }
-        }
     }
 }
 
