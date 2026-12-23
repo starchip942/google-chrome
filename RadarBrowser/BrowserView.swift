@@ -1,0 +1,253 @@
+import SwiftUI
+import WebKit
+
+struct BrowserView: View {
+    static let space = "browser"
+
+    @ObservedObject var store: BrowserStore
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+
+    private var layout: BrowserLayout {
+        if horizontalSizeClass == .regular, verticalSizeClass == .regular { return .tablet }
+        return verticalSizeClass == .compact ? .phoneLandscape : .phone
+    }
+
+    var body: some View {
+        ZStack {
+            if store.gridIsMounted {
+                TabGridView(store: store)
+                    .scaleEffect(store.isExpanded ? 0.8 : 1)
+                    .background {
+                        Color.grid
+                            .ignoresSafeArea()
+                            .opacity(store.isExpanded ? 0 : 1)
+                    }
+            }
+            PageView(store: store, tab: store.selectedTab, layout: layout)
+                .opacity(store.pageIsVisible ? 1 : 0)
+                .allowsHitTesting(store.isExpanded)
+                .accessibilityHidden(!store.isExpanded)
+                .ignoresSafeArea(.keyboard)
+            if store.isEditing {
+                OmniboxView(store: store, layout: layout)
+                    .transition(.opacity)
+            }
+        }
+        .coordinateSpace(.named(Self.space))
+        .background(Color.page.ignoresSafeArea())
+        .sheet(isPresented: $store.showsSettings) {
+            SettingsView()
+        }
+    }
+}
+
+enum BrowserLayout {
+    /// Address bar on top, buttons at the bottom.
+    case phone
+    /// Everything in one bar on top.
+    case phoneLandscape
+    /// One bar on top, with the tab strip above it.
+    case tablet
+}
+
+/// The selected tab with its toolbars.
+private struct PageView: View {
+    @ObservedObject var store: BrowserStore
+    @ObservedObject var tab: Tab
+    let layout: BrowserLayout
+
+    private var barsAreCollapsed: Bool { layout == .phone && tab.toolbarsCollapsed }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ZStack {
+                if let coveredPage = store.coveredPage {
+                    CoveredPage(image: coveredPage, isCovered: store.newTabHasSettled)
+                }
+                page
+                    .modifier(NewTabEffect(isSettled: store.newTabHasSettled, layout: layout))
+            }
+            .background { Marker { store.pageMarker = $0 } }
+
+            if layout == .phone {
+                BottomBar(store: store, tab: tab)
+                    .frame(height: barsAreCollapsed ? 0 : Metrics.bottomBar, alignment: .top)
+                    .opacity(barsAreCollapsed ? 0 : 1)
+                    .background(Color.page.ignoresSafeArea(edges: .bottom))
+                    .opacity(store.isExpanded ? 1 : 0)
+            }
+        }
+    }
+
+    private var page: some View {
+        VStack(spacing: 0) {
+            VStack(spacing: 0) {
+                if layout == .tablet {
+                    TabStrip(store: store)
+                }
+                if layout != .phone || !tab.showsHome {
+                    TopBar(store: store, tab: tab, layout: layout, isCollapsed: barsAreCollapsed)
+                }
+            }
+            .background(Color.page.ignoresSafeArea(edges: .top))
+            .opacity(store.isExpanded ? 1 : 0)
+            .zIndex(1)
+
+            content
+                .modifier(GridZoom(store: store))
+                .background { Marker { store.contentMarker = $0 } }
+                .onGeometryChange(for: CGRect.self) { proxy in
+                    proxy.frame(in: .named(BrowserView.space))
+                } action: { frame in
+                    store.contentFrame = frame
+                }
+        }
+    }
+
+    private var content: some View {
+        ZStack {
+            Color.page
+            if let webView = tab.webView {
+                // Stays in place behind the start page so the page is kept.
+                WebView(webView: webView)
+                    .id(ObjectIdentifier(webView))
+                    .opacity(tab.showsHome ? 0 : 1)
+                    .accessibilityHidden(tab.showsHome)
+            }
+            if tab.showsHome {
+                HomeView(store: store, layout: layout)
+            } else if let message = tab.errorMessage {
+                ErrorView(message: message, retry: tab.reload)
+            }
+        }
+    }
+}
+
+// MARK: Animations
+
+/// Zooms the page between the full screen and its cell in the tab grid.
+private struct GridZoom: ViewModifier {
+    let store: BrowserStore
+
+    func body(content: Content) -> some View {
+        let full = store.contentFrame
+        let cell = store.cellFrames[store.selectedTab.id]
+            ?? CGRect(x: full.midX - 80, y: full.midY - 80, width: 160, height: 160)
+        let isExpanded = store.isExpanded || full.width == 0
+        let scale = isExpanded ? 1 : cell.width / full.width
+
+        content
+            .clipShape(PageShape(
+                // Past the bottom, so that the page also covers the area under the toolbar.
+                height: isExpanded ? full.height : cell.height / scale,
+                corner: isExpanded ? 0 : Metrics.cellCorner / scale
+            ))
+            .scaleEffect(scale, anchor: .topLeading)
+            .offset(
+                x: isExpanded ? 0 : cell.minX - full.minX,
+                y: isExpanded ? 0 : cell.minY - full.minY
+            )
+    }
+}
+
+private struct PageShape: Shape {
+    var height: CGFloat
+    var corner: CGFloat
+
+    var animatableData: AnimatablePair<CGFloat, CGFloat> {
+        get { AnimatablePair(height, corner) }
+        set { (height, corner) = (newValue.first, newValue.second) }
+    }
+
+    func path(in rect: CGRect) -> Path {
+        // At full size, follow the view itself: it may be resizing.
+        let height = corner <= 0 ? rect.height : height
+        let radius = max(corner, 0)
+        return UnevenRoundedRectangle(bottomLeadingRadius: radius, bottomTrailingRadius: radius)
+            .path(in: CGRect(x: rect.minX, y: rect.minY, width: rect.width, height: height))
+    }
+}
+
+/// A new tab grows out of the "+" button while it fades in.
+private struct NewTabEffect: ViewModifier {
+    let isSettled: Bool
+    let layout: BrowserLayout
+
+    func body(content: Content) -> some View {
+        content
+            .clipShape(RoundedRectangle(cornerRadius: isSettled ? 0 : 26))
+            .scaleEffect(isSettled ? 1 : 0.75)
+            .visualEffect { [isSettled, layout] effect, proxy in
+                // The "+" is at the bottom center on iPhone and at the top elsewhere.
+                let distance = proxy.size.height / 2 * 0.25
+                return effect.offset(y: isSettled ? 0 : layout == .phone ? distance : -distance)
+            }
+            .animation(Motion.newTabFade) { $0.opacity(isSettled ? 1 : 0) }
+    }
+}
+
+/// The previous page, sinking back while a new tab opens over it.
+private struct CoveredPage: View {
+    let image: UIImage
+    let isCovered: Bool
+
+    var body: some View {
+        Color.black
+            .ignoresSafeArea(edges: .top)
+            .overlay {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaleEffect(isCovered ? 0.8 : 1)
+            }
+            .overlay {
+                Rectangle()
+                    .fill(.ultraThinMaterial)
+                    .environment(\.colorScheme, .dark)
+                    .overlay(Color.black.opacity(0.4))
+                    .animation(.linear(duration: 0.25)) { $0.opacity(isCovered ? 1 : 0) }
+            }
+            .accessibilityHidden(true)
+    }
+}
+
+// MARK: Pieces
+
+private struct ErrorView: View {
+    let message: String
+    let retry: () -> Void
+
+    var body: some View {
+        ContentUnavailableView {
+            Label("This site can't be reached", systemImage: "wifi.exclamationmark")
+        } description: {
+            Text(message)
+        } actions: {
+            Button("Reload", action: retry)
+                .buttonStyle(.borderedProminent)
+                .hoverEffect()
+        }
+        .background(Color.page)
+    }
+}
+
+private struct WebView: UIViewRepresentable {
+    let webView: WKWebView
+
+    func makeUIView(context: Context) -> WKWebView { webView }
+    func updateUIView(_ uiView: WKWebView, context: Context) {}
+}
+
+/// An invisible view that marks an area of the window.
+private struct Marker: UIViewRepresentable {
+    let found: (UIView) -> Void
+
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        view.isUserInteractionEnabled = false
+        found(view)
+        return view
+    }
+
+    func updateUIView(_ uiView: UIView, context: Context) {}
+}
