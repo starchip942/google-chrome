@@ -14,14 +14,15 @@ with no dependencies. For personal use. On the Home Screen it is called Google C
 **With a Mac:** open `RadarBrowser.xcodeproj` in Xcode 16.3 or later, choose your team under
 Signing & Capabilities, pick your device and press Run.
 
-**Without a Mac:** `codemagic.yaml` builds the app on [Codemagic](https://codemagic.io) and sends it
-to TestFlight, signed with your paid Apple Developer account.
+**Without a Mac:** GitHub Actions builds the app and sends it to TestFlight, signed with your paid
+Apple Developer account.
 
-1. Add this repository to Codemagic and create a variable group called `apple` with the four
-   variables listed in `codemagic.yaml`.
-2. Start the **TestFlight** workflow.
+1. Add the four repository secrets listed in `.github/workflows/testflight.yml`.
+2. Open Actions > TestFlight > Run workflow.
 3. Add yourself as an internal tester in App Store Connect and install from the TestFlight app.
    Each build works for 90 days.
+
+The **Build** workflow only makes an unsigned `.ipa`, without needing any secrets.
 
 ## Settings
 
