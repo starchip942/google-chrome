@@ -68,8 +68,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         if errorMessage != nil {
             // The page that failed never opened, so going back means the page before it.
             errorMessage = nil
-            url = committedURL
-            if committedURL == nil { goHome() }
+            returnToOpenPage()
         } else if webCanGoBack {
             webView?.goBack()
         } else {
@@ -99,6 +98,13 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
 
     func stop() {
         webView?.stopLoading()
+    }
+
+    /// Shows the address of the page that is still open after another one didn't load.
+    private func returnToOpenPage() {
+        url = committedURL
+        updateSecurity(hasOnlySecureContent: webView?.hasOnlySecureContent == true)
+        if committedURL == nil { goHome() }
     }
 
     private func goHome() {
@@ -260,8 +266,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         if wasCancelled || isHarmless {
             // A newer load may have replaced this one. Only undo the address if none did.
             if beforeOpening, navigation === requestedNavigation {
-                url = committedURL
-                if committedURL == nil { goHome() }
+                returnToOpenPage()
             }
             return
         }

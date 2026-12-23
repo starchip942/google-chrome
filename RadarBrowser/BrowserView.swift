@@ -31,10 +31,12 @@ struct BrowserView: View {
             PageView(store: store, tab: store.selectedTab, layout: layout)
                 .opacity(store.pageIsVisible ? 1 : 0)
                 .allowsHitTesting(store.isExpanded)
-                .accessibilityHidden(!store.isExpanded || store.isEditing)
+                .accessibilityHidden(!store.isExpanded || (store.isEditing && layout != .tablet))
                 .ignoresSafeArea(.keyboard)
             if store.isEditing {
                 OmniboxView(store: store, layout: layout)
+                    // On iPad the tabs stay in view above it.
+                    .padding(.top, layout == .tablet ? Metrics.tabStrip : 0)
                     .transition(.opacity)
             }
         }
@@ -92,6 +94,8 @@ private struct PageView: View {
                     .opacity(store.isExpanded ? 1 : 0)
             }
         }
+        // With no toolbar at the bottom, the page runs behind the home indicator.
+        .ignoresSafeArea(.container, edges: layout == .phone ? [] : .bottom)
         .background {
             topColor
                 .ignoresSafeArea()

@@ -272,7 +272,7 @@ struct TabStrip: View {
             .padding(.horizontal, 16)
             .padding(.top, 4)
         }
-        .frame(height: 44)
+        .frame(height: Metrics.tabStrip)
         .background(Color.tabStrip.ignoresSafeArea(edges: .top))
     }
 }
@@ -331,7 +331,7 @@ struct SiteIcon: View {
 
     var body: some View {
         Group {
-            if let icon = tab.icon, !tab.showsHome {
+            if let icon = tab.icon, !tab.showsHome, tab.errorMessage == nil {
                 Image(uiImage: icon)
                     .resizable()
                     .scaledToFit()

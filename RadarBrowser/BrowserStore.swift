@@ -95,6 +95,8 @@ final class BrowserStore: ObservableObject {
         } else if tab !== selectedTab {
             leavePage()
             selectedTab = tab
+        } else {
+            stopEditing()
         }
     }
 

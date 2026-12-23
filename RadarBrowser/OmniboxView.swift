@@ -68,6 +68,7 @@ struct OmniboxView: View {
                 .background(Color.field, in: Capsule())
 
                 Button("Cancel", action: store.stopEditing)
+                    .keyboardShortcut(.cancelAction)
                     .padding(.horizontal, 8)
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())

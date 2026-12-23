@@ -41,6 +41,7 @@ enum Motion {
 }
 
 enum Metrics {
+    static let tabStrip: CGFloat = 44
     static let topBar: CGFloat = 54
     static let topBarCollapsed: CGFloat = 32
     static let topBarWide: CGFloat = 62
