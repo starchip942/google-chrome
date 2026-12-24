@@ -1,0 +1,33 @@
+name: Build
+
+# Builds the app without signing it. The .ipa it uploads has to be signed with
+# your own Apple ID (for example with Sideloadly) before it can be installed.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    # Apple silicon Macs (macos-latest) are often not available for this account.
+    runs-on: macos-26-intel
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          xcodebuild build \
+            -project RadarBrowser.xcodeproj -scheme RadarBrowser \
+            -configuration Release -destination 'generic/platform=iOS' \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO -quiet
+      - name: Package
+        run: |
+          mkdir Payload
+          cp -R build/Build/Products/Release-iphoneos/RadarBrowser.app Payload/
+          zip -qry RadarBrowser-unsigned.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RadarBrowser-unsigned
+          path: RadarBrowser-unsigned.ipa
+          retention-days: 30
