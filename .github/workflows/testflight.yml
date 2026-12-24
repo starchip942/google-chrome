@@ -16,7 +16,8 @@ concurrency: testflight
 
 jobs:
   upload:
-    runs-on: macos-latest
+    # Apple silicon Macs (macos-latest) are often not available for this account.
+    runs-on: macos-26-intel
     timeout-minutes: 30
     env:
       APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
