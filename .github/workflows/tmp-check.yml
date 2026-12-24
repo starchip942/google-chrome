@@ -13,7 +13,7 @@ jobs:
       fail-fast: false
       matrix:
         kind: [iPhone, iPad]
-        variant: [a, b]
+        variant: [Walk, Switching]
         os: [macos-26-intel]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 75
@@ -42,7 +42,7 @@ jobs:
         timeout-minutes: 32
         run: |
           (while sleep 20; do xcrun simctl io $UDID screenshot logs/live-$(date +%H%M%S).png; done >/dev/null 2>&1) &
-          xcodebuild test-without-building -project ci-tmp/Check.xcodeproj -scheme App -destination "id=$UDID" -resultBundlePath walk.xcresult -derivedDataPath dd > logs/walk.log 2>&1
+          xcodebuild test-without-building -only-testing:UITests/Walk/test${{ matrix.variant }} -project ci-tmp/Check.xcodeproj -scheme App -destination "id=$UDID" -resultBundlePath walk.xcresult -derivedDataPath dd > logs/walk.log 2>&1
       - name: Collect
         if: always()
         timeout-minutes: 4
