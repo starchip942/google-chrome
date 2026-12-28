@@ -1,21 +1,24 @@
-name: TestFlight
+name: Install link
 
-# Builds the app, signs it with your Apple Developer account and sends it to
-# TestFlight for internal testing only. Needs these repository secrets:
+# Builds the app, signs it for the devices registered in your Apple Developer account, and
+# uploads it to the private install page (install-link/worker.js). The signed app contains your
+# device IDs, so it is never attached to the run. Needs these repository secrets:
 #   APPLE_TEAM_ID  your team ID
 #   ASC_KEY_ID     App Store Connect API key ID (the key needs the Admin role)
 #   ASC_ISSUER_ID  App Store Connect API issuer ID
 #   ASC_KEY_P8     the full text of the key's .p8 file
+#   INSTALL_HOST   the install page's address, https://<worker>.<account>.workers.dev
 on:
   workflow_dispatch:
 
 permissions:
   contents: read
+  id-token: write
 
-concurrency: testflight
+concurrency: install-link
 
 jobs:
-  upload:
+  build:
     # Apple silicon Macs (macos-latest) are often not available for this account.
     runs-on: macos-26-intel
     timeout-minutes: 30
@@ -23,24 +26,28 @@ jobs:
       APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
       ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
       ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      INSTALL_HOST: ${{ secrets.INSTALL_HOST }}
+      BUILD: ${{ github.run_number }}
     steps:
       - uses: actions/checkout@v4
       - name: Check the secrets
         env:
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
         run: |
-          for name in APPLE_TEAM_ID ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8; do
-            if [ -z "${!name}" ]; then echo "::error::Missing secret $name"; exit 1; fi
+          missing=0
+          for name in APPLE_TEAM_ID ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8 INSTALL_HOST; do
+            if [ -z "${!name}" ]; then echo "::error::Missing secret $name"; missing=1; fi
           done
+          exit $missing
       - name: Archive
         run: |
           xcodebuild archive \
             -project RadarBrowser.xcodeproj -scheme RadarBrowser \
             -configuration Release -destination 'generic/platform=iOS' \
             -archivePath build/RadarBrowser.xcarchive \
-            CURRENT_PROJECT_VERSION=${{ github.run_number }} \
+            CURRENT_PROJECT_VERSION="$BUILD" \
             DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CODE_SIGNING_ALLOWED=NO -quiet
-      - name: Sign and upload
+      - name: Sign
         env:
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
         run: |
@@ -50,15 +57,22 @@ jobs:
           printf '%s\n' "$ASC_KEY_P8" > "$key"
           options="$RUNNER_TEMP/ExportOptions.plist"
           plutil -create xml1 "$options"
-          plutil -insert method -string app-store-connect "$options"
-          plutil -insert destination -string upload "$options"
+          plutil -insert method -string release-testing "$options"
           plutil -insert signingStyle -string automatic "$options"
           plutil -insert teamID -string "$APPLE_TEAM_ID" "$options"
-          plutil -insert testFlightInternalTestingOnly -bool YES "$options"
+          plutil -insert thinning -string '<none>' "$options"
           xcodebuild -exportArchive \
             -archivePath build/RadarBrowser.xcarchive \
-            -exportOptionsPlist "$options" -exportPath build/export \
+            -exportOptionsPlist "$options" -exportPath "$RUNNER_TEMP/export" \
             -allowProvisioningUpdates \
             -authenticationKeyPath "$key" \
             -authenticationKeyID "$ASC_KEY_ID" \
             -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+      - name: Upload to the install page
+        run: |
+          token=$(curl -fsS -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$INSTALL_HOST" | jq -r .value)
+          echo "::add-mask::$token"
+          curl -fsS -T "$(ls "$RUNNER_TEMP"/export/*.ipa)" \
+            -H "Authorization: Bearer $token" -H "X-App-Version: $BUILD" \
+            "$INSTALL_HOST/upload"

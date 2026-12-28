@@ -14,13 +14,15 @@ with no dependencies. For personal use. On the Home Screen it is called Google C
 **With a Mac:** open `RadarBrowser.xcodeproj` in Xcode 16.3 or later, choose your team under
 Signing & Capabilities, pick your device and press Run.
 
-**Without a Mac:** GitHub Actions builds the app and sends it to TestFlight, signed with your paid
-Apple Developer account.
+**Without a Mac:** GitHub Actions builds the app, signs it with your paid Apple Developer account
+and puts it on a private install page that only works for your own devices.
 
-1. Add the four repository secrets listed in `.github/workflows/testflight.yml`.
-2. Open Actions > TestFlight > Run workflow.
-3. Add yourself as an internal tester in App Store Connect and install from the TestFlight app.
-   Each build works for 90 days.
+1. Register your iPhone and iPad under Devices in your Apple Developer account.
+2. Add the five repository secrets listed in `.github/workflows/install-link.yml`.
+3. Open Actions > Install link > Run workflow.
+4. Open the install link in Safari on the device and tap Install. iOS asks you to turn on
+   Developer Mode the first time. The signature lasts up to a year; run the workflow again to renew
+   it, and after registering another device.
 
 The **Build** workflow only makes an unsigned `.ipa`, without needing any secrets.
 
