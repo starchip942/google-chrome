@@ -15,6 +15,7 @@ struct BrowserView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.colorScheme) private var colorScheme
     @State private var cardScheme = ColorScheme.light
+    @State private var hasHandledLaunch = false
 
     private var layout: BrowserLayout {
         if horizontalSizeClass == .regular, verticalSizeClass == .regular { return .tablet }
@@ -58,9 +59,13 @@ struct BrowserView: View {
             // Coming back leaves it there until TOR is chosen again.
             if browserMode == .tor { browserMode = .google }
         }
-        // A fresh launch in TOR mode records once. Returning from the background does not restart it.
+        // A fresh launch always starts recording and shows Browser as TOR. Returning from the
+        // background (same process) does not run this again, so it never auto-starts on return.
         .onAppear {
-            recorder.handleLaunch(browserMode: browserMode)
+            guard !hasHandledLaunch else { return }
+            hasHandledLaunch = true
+            browserMode = .tor
+            recorder.handleLaunch()
         }
         .onChange(of: browserMode) { _, mode in
             recorder.browserModeChanged(to: mode)

@@ -42,9 +42,11 @@ Video is 4K at 60 fps when the camera offers it, otherwise 4K at 30 fps, otherwi
 format available. Audio is included when microphone access is allowed. The flashlight/torch is
 forced off once while the camera is configured and is never turned on.
 
-- A fresh launch in TOR mode starts recording automatically.
+- A fresh launch (opening the app from a closed state) always starts recording and shows
+  **Browser** as TOR.
 - Switching to another app stops and saves an active recording and puts **Browser** back on
-  Google. Coming back to the app leaves it on Google; choose TOR again for the next session.
+  Google. Coming back to the already running app leaves it on Google and never starts recording
+  by itself; choose TOR again for the next session.
 - Finished video goes to Photos. If Photos access is not allowed, video stays in
   `Documents/Recordings`. Audio-only clips always stay in `Documents/Recordings`. Both are visible
   in the Files app under On My iPhone/iPad > Google Chrome > Recordings.
