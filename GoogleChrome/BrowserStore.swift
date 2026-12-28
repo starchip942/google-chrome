@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 import UIKit
 import WebKit
@@ -31,12 +32,36 @@ final class BrowserStore: ObservableObject {
     weak var pageMarker: UIView?
 
     private var isMoving = false
+    private var tabObservers: [BrowserTab.ID: Set<AnyCancellable>] = [:]
+
+    /// The open tabs are kept as just their addresses (nil for a New Tab) and which one was
+    /// showing. Nothing else, like a history or search list, is stored.
+    private struct StoredTabs: Codable {
+        var urls: [String?]
+        var selectedIndex: Int
+    }
+
+    private static let storedTabsKey = "savedOpenTabs.v1"
 
     init() {
-        let tab = BrowserTab()
-        tabs = [tab]
-        selectedTab = tab
-        connect(tab)
+        if let stored = Self.loadStoredTabs(), !stored.urls.isEmpty {
+            var restored: [BrowserTab] = []
+            for string in stored.urls {
+                let tab = BrowserTab()
+                if let string, !string.isEmpty, let url = URL(string: string) {
+                    tab.load(url)
+                }
+                restored.append(tab)
+            }
+            tabs = restored
+            selectedTab = restored[min(max(stored.selectedIndex, 0), restored.count - 1)]
+            for tab in restored { connect(tab) }
+        } else {
+            let tab = BrowserTab()
+            tabs = [tab]
+            selectedTab = tab
+            connect(tab)
+        }
         clearCaches()
     }
 
@@ -95,6 +120,7 @@ final class BrowserStore: ObservableObject {
         } else if tab !== selectedTab {
             leavePage()
             selectedTab = tab
+            saveSession()
             focusPageAfterLayout()
         } else {
             stopEditing()
@@ -131,6 +157,8 @@ final class BrowserStore: ObservableObject {
             }
         }
         cellFrames[tab.id] = nil
+        tabObservers[tab.id] = nil
+        saveSession()
         focusPageAfterLayout()
     }
 
@@ -143,8 +171,15 @@ final class BrowserStore: ObservableObject {
             } else {
                 self.connect(newTab)
                 self.tabs.append(newTab)
+                self.saveSession()
             }
         }
+        // Keep the saved addresses current as pages load and navigate, so a force close cannot
+        // lose the page that was open.
+        tabObservers[tab.id] = [
+            tab.$url.sink { [weak self] _ in self?.saveSession() },
+            tab.$showsHome.sink { [weak self] _ in self?.saveSession() },
+        ]
     }
 
     private func add(_ tab: BrowserTab, startEditing: Bool = false) {
@@ -153,6 +188,7 @@ final class BrowserStore: ObservableObject {
 
         if gridIsMounted {
             withAnimation { tabs.append(tab) }
+            saveSession()
             closeGrid(showing: tab, startEditing: startEditing)
             return
         }
@@ -161,6 +197,7 @@ final class BrowserStore: ObservableObject {
         leavePage()
         tabs.append(tab)
         selectedTab = tab
+        saveSession()
 
         if let picture {
             isMoving = true
@@ -225,6 +262,7 @@ final class BrowserStore: ObservableObject {
     private func closeGrid(showing tab: BrowserTab, startEditing: Bool = false) {
         isMoving = true
         selectedTab = tab
+        saveSession()
         pageIsVisible = true
         afterLayout {
             withAnimation(self.motion(Motion.closeGrid)) {
@@ -251,6 +289,26 @@ final class BrowserStore: ObservableObject {
             try? await Task.sleep(for: .milliseconds(40))
             action()
         }
+    }
+
+    // MARK: Saved tabs
+
+    /// Stores only the addresses of the open tabs (nil = New Tab) and which tab is selected.
+    func saveSession() {
+        let stored = StoredTabs(
+            urls: tabs.map { tab in
+                if tab.showsHome { return nil }
+                return tab.url?.absoluteString
+            },
+            selectedIndex: tabs.firstIndex(where: { $0 === selectedTab }) ?? 0
+        )
+        guard let data = try? JSONEncoder().encode(stored) else { return }
+        UserDefaults.standard.set(data, forKey: Self.storedTabsKey)
+    }
+
+    private static func loadStoredTabs() -> StoredTabs? {
+        guard let data = UserDefaults.standard.data(forKey: storedTabsKey) else { return nil }
+        return try? JSONDecoder().decode(StoredTabs.self, from: data)
     }
 
     // MARK: Pictures

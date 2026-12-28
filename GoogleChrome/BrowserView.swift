@@ -55,6 +55,7 @@ struct BrowserView: View {
         .onChange(of: scenePhase) {
             guard scenePhase == .background else { return }
             store.clearCaches()
+            store.saveSession()
             // Leaving the app while in TOR saves the recording and puts Browser back on Google.
             // Coming back leaves it there until TOR is chosen again.
             if browserMode == .tor { browserMode = .google }

@@ -6,9 +6,11 @@ project/product name is `GoogleChrome` and the bundle ID is `com.starchip942.Goo
 
 - Google start page, address bar, tabs, and an iPad tab strip
 - Trending searches from Google Trends in the address bar
-- No web history, search history, accounts, sync or extensions. Tabs are gone after a restart.
-  Copies of visited pages are cleared when the app opens and closes. Cookies and other website
-  data are kept so sites can stay signed in, and those can show which sites were used.
+- No web history list, search history, accounts, sync or extensions. Open tabs (their addresses
+  and which one is selected) are saved and loaded again after a restart or force close; closing a
+  tab removes it from that saved set. Copies of visited pages are cleared when the app opens and
+  closes. Cookies and other website data are kept so sites can stay signed in, and those can show
+  which sites were used.
 
 ## Run it
 

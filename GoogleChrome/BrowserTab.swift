@@ -4,7 +4,7 @@ import UIKit
 import WebKit
 
 /// One tab: the start page until something is opened, then a web page.
-/// The app doesn't save its tabs, so they are gone after a restart.
+/// The open tabs' addresses are saved by BrowserStore and loaded again after a restart.
 @MainActor
 final class BrowserTab: NSObject, ObservableObject, Identifiable {
     @Published private(set) var webView: WKWebView?
