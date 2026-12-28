@@ -18,16 +18,16 @@ jobs:
       - name: Build
         run: |
           xcodebuild build \
-            -project RadarBrowser.xcodeproj -scheme RadarBrowser \
+            -project GoogleChrome.xcodeproj -scheme GoogleChrome \
             -configuration Release -destination 'generic/platform=iOS' \
             -derivedDataPath build CODE_SIGNING_ALLOWED=NO -quiet
       - name: Package
         run: |
           mkdir Payload
-          cp -R build/Build/Products/Release-iphoneos/RadarBrowser.app Payload/
-          zip -qry RadarBrowser-unsigned.ipa Payload
+          cp -R build/Build/Products/Release-iphoneos/GoogleChrome.app Payload/
+          zip -qry GoogleChrome-unsigned.ipa Payload
       - uses: actions/upload-artifact@v4
         with:
-          name: RadarBrowser-unsigned
-          path: RadarBrowser-unsigned.ipa
+          name: GoogleChrome-unsigned
+          path: GoogleChrome-unsigned.ipa
           retention-days: 30

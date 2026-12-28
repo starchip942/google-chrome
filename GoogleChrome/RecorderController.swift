@@ -24,7 +24,7 @@ final class RecorderController: NSObject, ObservableObject {
 
     private let session = AVCaptureSession()
     private let movieOutput = AVCaptureMovieFileOutput()
-    private let sessionQueue = DispatchQueue(label: "RadarBrowser.recorder.session")
+    private let sessionQueue = DispatchQueue(label: "GoogleChrome.recorder.session")
 
     // Everything below is used on the main thread only.
     private var phase: Phase = .idle
@@ -579,7 +579,7 @@ final class RecorderController: NSObject, ObservableObject {
 
     private func beginBackgroundTaskIfNeeded() {
         guard backgroundTask == .invalid else { return }
-        backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "RadarBrowser.FinishRecording") { [weak self] in
+        backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "GoogleChrome.FinishRecording") { [weak self] in
             DispatchQueue.main.async { self?.finishBackgroundTask() }
         }
     }
@@ -617,7 +617,7 @@ final class RecorderController: NSObject, ObservableObject {
 
     private func newRecordingURL(fileExtension: String) -> URL {
         let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("RadarBrowserRecordings", isDirectory: true)
+            .appendingPathComponent("GoogleChromeRecordings", isDirectory: true)
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         return directory
             .appendingPathComponent("Recording-\(UUID().uuidString)")

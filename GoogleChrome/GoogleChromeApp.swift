@@ -1,7 +1,7 @@
 import SwiftUI
 
 @main
-struct RadarBrowserApp: App {
+struct GoogleChromeApp: App {
     @StateObject private var store = BrowserStore()
     @StateObject private var recorder = RecorderController()
 

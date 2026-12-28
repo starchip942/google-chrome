@@ -1,7 +1,8 @@
-# RadarBrowser
+# Google Chrome
 
 A lightweight Chrome-style browser for iPhone and iPad (iOS 17 or later), written in SwiftUI
-with no dependencies. For personal use. On the Home Screen it is called Google Chrome.
+with no dependencies. For personal use. On the Home Screen it is called Google Chrome; the Xcode
+project/product name is `GoogleChrome` and the bundle ID is `com.starchip942.GoogleChrome`.
 
 - Google start page, address bar, tabs, and an iPad tab strip
 - Trending searches from Google Trends in the address bar
@@ -11,7 +12,7 @@ with no dependencies. For personal use. On the Home Screen it is called Google C
 
 ## Run it
 
-**With a Mac:** open `RadarBrowser.xcodeproj` in Xcode 16.3 or later, choose your team under
+**With a Mac:** open `GoogleChrome.xcodeproj` in Xcode 16.3 or later, choose your team under
 Signing & Capabilities, pick your device and press Run.
 
 **Without a Mac:** GitHub Actions builds the app and sends it to TestFlight, signed with your paid
@@ -49,7 +50,7 @@ forced off once while the camera is configured and is never turned on.
   in the Files app under On My iPhone/iPad > Google Chrome > Recordings.
 - Nothing on screen changes while recording.
 
-The recorder lives in `RadarBrowser/RecorderController.swift`; `RadarBrowser/AppSettings.swift`
+The recorder lives in `GoogleChrome/RecorderController.swift`; `GoogleChrome/AppSettings.swift`
 holds the setting names.
 
 ## Keyboard shortcuts
