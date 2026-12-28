@@ -28,11 +28,24 @@ The **Build** workflow only makes an unsigned `.ipa`, without needing any secret
 
 Tap `...` in the toolbar. Each row switches to its other name when tapped:
 
-- **Browser**: Google (default) or TOR
-- **Signature Style**: O (default) or X
+- **Browser**: Google (default) or TOR. Choosing TOR starts recording; choosing Google stops and saves.
+  **Choosing TOR does not route anything through Tor.**
+- **Signature Style**: X (default) or O. X records with the back camera, O with the front camera.
+  Changing it while recording saves the current clip and continues with the other camera.
+- **Recorder**: Start or Stop. Use Start to record again after returning from another app.
 
-These only remember the selected name. **Choosing TOR does not route anything through Tor.**
-`RadarBrowser/AppSettings.swift` is the place to start adding behavior.
+Recording is 4K at 60 fps when the camera offers it, otherwise 4K at 30 fps, otherwise the best
+format available. Audio is included when microphone access is allowed. The flashlight/torch is
+never touched.
+
+- A fresh launch in TOR mode starts recording automatically.
+- Switching to another app stops and saves an active recording. Coming back to the app does not
+  start recording again; tap **Recorder > Start** when you want to record again.
+- Finished clips are saved to Photos. If Photos access is not allowed, they stay in
+  `Documents/Recordings`, visible in the Files app under On My iPhone/iPad > Google Chrome > Recordings.
+
+The recorder lives in `RadarBrowser/RecorderController.swift`; `RadarBrowser/AppSettings.swift`
+holds the setting names.
 
 ## Keyboard shortcuts
 

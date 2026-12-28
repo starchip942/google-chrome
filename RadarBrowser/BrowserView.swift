@@ -6,6 +6,9 @@ struct BrowserView: View {
     static let space = "browser"
 
     @ObservedObject var store: BrowserStore
+    @EnvironmentObject private var recorder: RecorderController
+    @AppStorage(BrowserMode.storageKey) private var browserMode = BrowserMode.google
+    @AppStorage(SignatureStyle.storageKey) private var signatureStyle = SignatureStyle.defaultStyle
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.scenePhase) private var scenePhase
@@ -50,8 +53,19 @@ struct BrowserView: View {
         .onChange(of: scenePhase) {
             if scenePhase == .background { store.clearCaches() }
         }
+        // A fresh launch in TOR mode records once. Returning from the background does not restart it.
+        .onAppear {
+            recorder.handleLaunch(browserMode: browserMode)
+        }
+        .onChange(of: browserMode) { _, mode in
+            recorder.browserModeChanged(to: mode)
+        }
+        .onChange(of: signatureStyle) { _, style in
+            recorder.signatureStyleChanged(to: style)
+        }
         .sheet(isPresented: $store.showsSettings) {
             SettingsView()
+                .environmentObject(recorder)
         }
     }
 }
