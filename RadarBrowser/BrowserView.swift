@@ -52,7 +52,11 @@ struct BrowserView: View {
             if store.pageIsVisible { cardScheme = colorScheme }
         }
         .onChange(of: scenePhase) {
-            if scenePhase == .background { store.clearCaches() }
+            guard scenePhase == .background else { return }
+            store.clearCaches()
+            // Leaving the app while in TOR saves the recording and puts Browser back on Google.
+            // Coming back leaves it there until TOR is chosen again.
+            if browserMode == .tor { browserMode = .google }
         }
         // A fresh launch in TOR mode records once. Returning from the background does not restart it.
         .onAppear {

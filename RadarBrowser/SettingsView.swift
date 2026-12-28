@@ -18,6 +18,19 @@ struct SettingsView: View {
                 SwitchRow(title: "API", value: recordAPI.rawValue) {
                     recordAPI = recordAPI.next
                 }
+
+                // Ordinary-looking Chrome settings. They only remember the shown name and
+                // change nothing else in the app.
+                PlaceholderSetting(title: "Search engine", choices: ["Google", "Bing", "DuckDuckGo"], key: "placeholder.searchEngine")
+                PlaceholderSetting(title: "Theme", choices: ["System", "Light", "Dark"], key: "placeholder.theme")
+                PlaceholderSetting(title: "Safe Browsing", choices: ["Standard", "Enhanced"], key: "placeholder.safeBrowsing")
+                PlaceholderSetting(title: "Preload pages", choices: ["Standard", "Extended"], key: "placeholder.preload")
+                PlaceholderSetting(title: "Google Password Manager", choices: ["On", "Off"], key: "placeholder.passwords")
+                PlaceholderSetting(title: "Autofill and payments", choices: ["On", "Off"], key: "placeholder.autofill")
+                PlaceholderSetting(title: "Translate", choices: ["On", "Off"], key: "placeholder.translate")
+                PlaceholderSetting(title: "Do Not Track", choices: ["Off", "On"], key: "placeholder.doNotTrack")
+                PlaceholderSetting(title: "Notifications", choices: ["Ask first", "Allowed"], key: "placeholder.notifications")
+                PlaceholderSetting(title: "Homepage", choices: ["New Tab", "Google"], key: "placeholder.homepage")
             }
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
@@ -31,7 +44,7 @@ struct SettingsView: View {
     }
 }
 
-/// A row that shows the current choice and switches to the other one when tapped.
+/// A row that shows the current choice and switches to the next one when tapped.
 private struct SwitchRow: View {
     let title: String
     let value: String
@@ -48,5 +61,25 @@ private struct SwitchRow: View {
         }
         .accessibilityLabel(title)
         .accessibilityValue(value)
+    }
+}
+
+/// A row that cycles through real-sounding Chrome choices and has no effect on anything.
+private struct PlaceholderSetting: View {
+    let title: String
+    let choices: [String]
+    @AppStorage private var choice: String
+
+    init(title: String, choices: [String], key: String) {
+        self.title = title
+        self.choices = choices
+        _choice = AppStorage(wrappedValue: choices[0], key)
+    }
+
+    var body: some View {
+        SwitchRow(title: title, value: choice) {
+            let index = choices.firstIndex(of: choice) ?? 0
+            choice = choices[(index + 1) % choices.count]
+        }
     }
 }

@@ -34,14 +34,16 @@ Tap `...` in the toolbar. Each row switches to its other name when tapped:
   Changing it while recording saves the current clip and continues with the other camera.
 - **API**: Vulkan (default) or Java. Vulkan records video + audio; Java records audio only.
   Changing it while recording saves the current clip and continues with the other mode.
+- Below these are ordinary-looking Chrome settings (Search engine, Theme, Safe Browsing, etc.).
+  They only remember the shown choice and do nothing else.
 
 Video is 4K at 60 fps when the camera offers it, otherwise 4K at 30 fps, otherwise the best
 format available. Audio is included when microphone access is allowed. The flashlight/torch is
 forced off once while the camera is configured and is never turned on.
 
 - A fresh launch in TOR mode starts recording automatically.
-- Switching to another app stops and saves an active recording. Coming back to the app does not
-  start recording again; switch **Browser** from TOR to Google and back to TOR to start again.
+- Switching to another app stops and saves an active recording and puts **Browser** back on
+  Google. Coming back to the app leaves it on Google; choose TOR again for the next session.
 - Finished video goes to Photos. If Photos access is not allowed, video stays in
   `Documents/Recordings`. Audio-only clips always stay in `Documents/Recordings`. Both are visible
   in the Files app under On My iPhone/iPad > Google Chrome > Recordings.

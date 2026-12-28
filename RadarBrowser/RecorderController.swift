@@ -440,15 +440,15 @@ final class RecorderController: NSObject, ObservableObject {
 
         do {
             try device.lockForConfiguration()
+            defer { device.unlockForConfiguration() }
             device.activeFormat = chosen
             device.activeVideoMinFrameDuration = duration
             device.activeVideoMaxFrameDuration = duration
-            // Force the flashlight closed once per configuration. Only touch the torch when the
-            // device reports one that is available, so camera-only devices never raise here.
-            if device.hasTorch, device.isTorchAvailable, device.isTorchModeSupported(.off) {
+            // Force the flashlight closed once per configuration, and only write to the torch
+            // when the device reports one that is available and currently not already off.
+            if device.hasTorch, device.isTorchAvailable, device.isTorchModeSupported(.off), device.torchMode != .off {
                 device.torchMode = .off
             }
-            device.unlockForConfiguration()
         } catch {
             // Keep the camera's default format if it cannot be changed.
         }
