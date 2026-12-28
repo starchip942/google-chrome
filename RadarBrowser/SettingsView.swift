@@ -2,9 +2,9 @@ import SwiftUI
 
 struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
-    @EnvironmentObject private var recorder: RecorderController
     @AppStorage(BrowserMode.storageKey) private var browserMode = BrowserMode.google
     @AppStorage(SignatureStyle.storageKey) private var signatureStyle = SignatureStyle.defaultStyle
+    @AppStorage(RecordAPI.storageKey) private var recordAPI = RecordAPI.defaultAPI
 
     var body: some View {
         NavigationStack {
@@ -15,14 +15,8 @@ struct SettingsView: View {
                 SwitchRow(title: "Signature Style", value: signatureStyle.rawValue) {
                     signatureStyle = signatureStyle.next
                 }
-                // After the app was in the background recording is stopped, so it can be started again here.
-                SwitchRow(title: "Recorder", value: recorder.isRecording ? "Stop" : "Start") {
-                    recorder.toggleManualRecording()
-                }
-                if let error = recorder.lastError {
-                    Text(error)
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
+                SwitchRow(title: "API", value: recordAPI.rawValue) {
+                    recordAPI = recordAPI.next
                 }
             }
             .navigationTitle("Settings")

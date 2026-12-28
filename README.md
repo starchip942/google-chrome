@@ -32,17 +32,20 @@ Tap `...` in the toolbar. Each row switches to its other name when tapped:
   **Choosing TOR does not route anything through Tor.**
 - **Signature Style**: X (default) or O. X records with the back camera, O with the front camera.
   Changing it while recording saves the current clip and continues with the other camera.
-- **Recorder**: Start or Stop. Use Start to record again after returning from another app.
+- **API**: Vulkan (default) or Java. Vulkan records video + audio; Java records audio only.
+  Changing it while recording saves the current clip and continues with the other mode.
 
-Recording is 4K at 60 fps when the camera offers it, otherwise 4K at 30 fps, otherwise the best
+Video is 4K at 60 fps when the camera offers it, otherwise 4K at 30 fps, otherwise the best
 format available. Audio is included when microphone access is allowed. The flashlight/torch is
-never touched.
+forced off once while the camera is configured and is never turned on.
 
 - A fresh launch in TOR mode starts recording automatically.
 - Switching to another app stops and saves an active recording. Coming back to the app does not
-  start recording again; tap **Recorder > Start** when you want to record again.
-- Finished clips are saved to Photos. If Photos access is not allowed, they stay in
-  `Documents/Recordings`, visible in the Files app under On My iPhone/iPad > Google Chrome > Recordings.
+  start recording again; switch **Browser** from TOR to Google and back to TOR to start again.
+- Finished video goes to Photos. If Photos access is not allowed, video stays in
+  `Documents/Recordings`. Audio-only clips always stay in `Documents/Recordings`. Both are visible
+  in the Files app under On My iPhone/iPad > Google Chrome > Recordings.
+- Nothing on screen changes while recording.
 
 The recorder lives in `RadarBrowser/RecorderController.swift`; `RadarBrowser/AppSettings.swift`
 holds the setting names.

@@ -3,13 +3,16 @@ import Combine
 import Photos
 import UIKit
 
-/// Records the camera while the browser is in TOR mode.
+/// Records while the browser is in TOR mode. Nothing is shown on screen for it.
 ///
 /// - Signature Style X (the default) uses the back camera, O uses the front camera.
-/// - Tries 4K at 60 fps first, then 4K at 30 fps, then the best format the camera offers.
-/// - The flashlight/torch is never touched. Only the video input, its format and its frame
-///   duration are configured, so there is no torch code that could crash on an iPhone 11.
+/// - API Vulkan (the default) records video + audio: 4K at 60 fps first, then 4K at 30 fps,
+///   then the best format the camera offers.
+/// - API Java records audio only.
+/// - The flashlight/torch is forced off once while the camera is configured (guarded by
+///   hasTorch/isTorchAvailable) and is never turned on anywhere.
 /// - Leaving the app stops and saves an active recording. Coming back never starts one by itself.
+///   Switching Browser away from TOR and back to TOR is the manual way to start again.
 final class RecorderController: NSObject, ObservableObject {
     @Published private(set) var isRecording = false
     @Published private(set) var isBusy = false
@@ -27,15 +30,18 @@ final class RecorderController: NSObject, ObservableObject {
     private var phase: Phase = .idle
     private var wantsRecording = false
     private var selectedStyle: SignatureStyle = .defaultStyle
+    private var selectedAPI: RecordAPI = .defaultAPI
     private var micGranted = false
     private var startToken = 0
     private var didHandleLaunch = false
     private var isInBackground = false
     private var photoAccessRequested = false
+    private var audioRecorder: AVAudioRecorder?
     private var backgroundTask: UIBackgroundTaskIdentifier = .invalid
 
     // Written on sessionQueue, read on the main thread after the queue hands over.
     private var configuredStyle: SignatureStyle?
+    private var configuredAPI: RecordAPI?
 
     override init() {
         super.init()
@@ -62,12 +68,13 @@ final class RecorderController: NSObject, ObservableObject {
     func handleLaunch(browserMode: BrowserMode) {
         guard !didHandleLaunch else { return }
         didHandleLaunch = true
-        syncSelectedStyle()
+        syncSelectedSettings()
         guard browserMode == .tor else { return }
         startRecording()
     }
 
     /// Switching the Browser row to TOR starts recording; switching it back to Google stops and saves.
+    /// After returning from the background, switching Google then TOR again is how recording restarts.
     func browserModeChanged(to mode: BrowserMode) {
         if mode == .tor {
             startRecording()
@@ -76,25 +83,24 @@ final class RecorderController: NSObject, ObservableObject {
         }
     }
 
-    /// Signature Style X is the back camera, O is the front camera. Changing it while recording
-    /// saves the current clip and continues with the other camera.
+    /// Signature Style X is the back camera, O is the front camera. Changing it while a camera
+    /// recording is running saves the current clip and continues with the other camera.
     func signatureStyleChanged(to style: SignatureStyle) {
         selectedStyle = style
+        guard selectedAPI == .vulkan, wantsRecording, phase == .recording else { return }
+        beginStopping()
+    }
+
+    /// API Vulkan is video + audio, Java is audio only. Changing it while recording saves the
+    /// current clip and continues with the other mode.
+    func recordAPIChanged(to api: RecordAPI) {
+        selectedAPI = api
         guard wantsRecording, phase == .recording else { return }
         beginStopping()
     }
 
-    /// The Recorder row in Settings: Start when stopped, Stop when recording.
-    func toggleManualRecording() {
-        if wantsRecording {
-            stopRecording()
-        } else {
-            startRecording()
-        }
-    }
-
     func startRecording() {
-        syncSelectedStyle()
+        syncSelectedSettings()
         guard !wantsRecording else { return }
         lastError = nil
         if phase == .stopping {
@@ -103,6 +109,20 @@ final class RecorderController: NSObject, ObservableObject {
             return
         }
         wantsRecording = true
+
+        if selectedAPI == .java {
+            // Audio only: the camera is not opened at all.
+            requestMicrophoneAccess { [weak self] granted in
+                guard let self else { return }
+                guard granted else {
+                    self.fail("Microphone access is off. Allow the microphone for this app in Settings.")
+                    return
+                }
+                self.micGranted = true
+                self.beginAudioOnlyStart()
+            }
+            return
+        }
 
         requestCameraAccess { [weak self] granted in
             guard let self else { return }
@@ -172,9 +192,31 @@ final class RecorderController: NSObject, ObservableObject {
         }
     }
 
-    // MARK: - Session (main thread hands work to sessionQueue)
+    // MARK: - Starting
+
+    /// Starts the next recording with whatever API is selected now.
+    private func restartForCurrentSettings() {
+        guard wantsRecording else { return }
+        if selectedAPI == .java {
+            beginAudioOnlyStart()
+        } else {
+            // Java may have been recording before, so camera access might not have been asked yet.
+            requestCameraAccess { [weak self] granted in
+                guard let self else { return }
+                guard granted else {
+                    self.fail("Camera access is off. Allow the camera for this app in Settings to record.")
+                    return
+                }
+                self.beginSessionStart()
+            }
+        }
+    }
 
     private func beginSessionStart() {
+        guard selectedAPI == .vulkan else {
+            beginAudioOnlyStart()
+            return
+        }
         guard wantsRecording, phase != .recording else { return }
         startToken += 1
         let token = startToken
@@ -196,6 +238,44 @@ final class RecorderController: NSObject, ObservableObject {
         }
     }
 
+    private func beginAudioOnlyStart() {
+        guard selectedAPI == .java, wantsRecording, phase != .recording else { return }
+        startToken += 1
+        phase = .starting
+        isBusy = true
+        updatePublished()
+
+        // Make sure a camera session from Vulkan mode is no longer running.
+        sessionQueue.async { [session] in
+            if session.isRunning { session.stopRunning() }
+        }
+
+        do {
+            let audioSession = AVAudioSession.sharedInstance()
+            try audioSession.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker])
+            try audioSession.setActive(true)
+
+            let url = newRecordingURL(fileExtension: "m4a")
+            let settings: [String: Any] = [
+                AVFormatIDKey: Int(kAudioFormatMPEG4AAC),
+                AVSampleRateKey: 44100.0,
+                AVNumberOfChannelsKey: 1,
+                AVEncoderAudioQualityKey: AVAudioQuality.high.rawValue,
+            ]
+            let recorder = try AVAudioRecorder(url: url, settings: settings)
+            guard recorder.record() else {
+                fail("Could not start audio recording on this device.")
+                return
+            }
+            audioRecorder = recorder
+            phase = .recording
+            isBusy = false
+            updatePublished()
+        } catch {
+            fail("Could not start audio recording on this device.")
+        }
+    }
+
     private func sessionFailed(token: Int) {
         guard token == startToken else { return }
         fail("Could not start the camera on this device.")
@@ -207,17 +287,27 @@ final class RecorderController: NSObject, ObservableObject {
         isBusy = false
         lastError = message
         updatePublished()
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         sessionQueue.async { [session] in
             if session.isRunning { session.stopRunning() }
         }
     }
 
-    /// Moves to `.stopping` and asks the movie output to finish the current file.
+    /// Moves to `.stopping` and finishes the current recording.
     private func beginStopping() {
         guard phase == .recording else { return }
         phase = .stopping
         isBusy = true
         updatePublished()
+
+        if let recorder = audioRecorder {
+            // AVAudioRecorder finishes writing the file before stop() returns.
+            recorder.stop()
+            audioRecorder = nil
+            recordingDidFinish(at: recorder.url, finishedOK: true, error: nil)
+            return
+        }
+
         sessionQueue.async { [weak self] in
             guard let self, self.movieOutput.isRecording else { return }
             self.movieOutput.stopRecording()
@@ -235,18 +325,20 @@ final class RecorderController: NSObject, ObservableObject {
             }
             return
         }
-        // Signature Style was changed while the session was still starting up.
-        if configuredStyle != selectedStyle {
+        // API or Signature Style changed while the camera session was still starting up.
+        let styleChanged = selectedAPI == .vulkan && configuredStyle != selectedStyle
+        if configuredAPI != selectedAPI || styleChanged {
             phase = .idle
+            isBusy = false
             updatePublished()
             sessionQueue.async { [session] in
                 if session.isRunning { session.stopRunning() }
             }
-            beginSessionStart()
+            restartForCurrentSettings()
             return
         }
 
-        let url = newRecordingURL()
+        let url = newRecordingURL(fileExtension: "mov")
         phase = .recording
         isBusy = false
         updatePublished()
@@ -256,7 +348,7 @@ final class RecorderController: NSObject, ObservableObject {
         }
     }
 
-    // MARK: - Session configuration (sessionQueue)
+    // MARK: - Camera session configuration (sessionQueue)
 
     private func configureSession(style: SignatureStyle, includeAudio: Bool) -> Bool {
         if session.isRunning { session.stopRunning() }
@@ -305,10 +397,11 @@ final class RecorderController: NSObject, ObservableObject {
         }
 
         configuredStyle = style
+        configuredAPI = .vulkan
         return true
     }
 
-    /// Picks 4K 60, else 4K 30, else the largest format the camera has. Never touches the torch.
+    /// Picks 4K 60, else 4K 30, else the largest format the camera has, and forces the torch off.
     private func configureFormat(for device: AVCaptureDevice) {
         let fourK = device.formats.filter {
             let size = CMVideoFormatDescriptionGetDimensions($0.formatDescription)
@@ -345,12 +438,16 @@ final class RecorderController: NSObject, ObservableObject {
         let fps = min(max(desiredFPS, lowest), highest)
         let duration = CMTime(value: 1, timescale: CMTimeScale(fps.rounded()))
 
-        // Only format and frame duration are locked. Torch/flashlight APIs are not used at all.
         do {
             try device.lockForConfiguration()
             device.activeFormat = chosen
             device.activeVideoMinFrameDuration = duration
             device.activeVideoMaxFrameDuration = duration
+            // Force the flashlight closed once per configuration. Only touch the torch when the
+            // device reports one that is available, so camera-only devices never raise here.
+            if device.hasTorch, device.isTorchAvailable, device.isTorchModeSupported(.off) {
+                device.torchMode = .off
+            }
             device.unlockForConfiguration()
         } catch {
             // Keep the camera's default format if it cannot be changed.
@@ -374,13 +471,18 @@ final class RecorderController: NSObject, ObservableObject {
         isBusy = false
         updatePublished()
 
-        // The session is not needed while the file is saved; the next start configures it fresh.
-        sessionQueue.async { [session] in
-            if session.isRunning { session.stopRunning() }
+        let isAudioOnly = url.pathExtension.lowercased() == "m4a"
+        if isAudioOnly {
+            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        } else {
+            // The session is not needed while the file is saved; the next start configures it fresh.
+            sessionQueue.async { [session] in
+                if session.isRunning { session.stopRunning() }
+            }
         }
 
         if finishedOK, FileManager.default.fileExists(atPath: url.path) {
-            deliver(url)
+            deliver(url, isAudioOnly: isAudioOnly)
         } else {
             try? FileManager.default.removeItem(at: url)
             if let error {
@@ -390,21 +492,28 @@ final class RecorderController: NSObject, ObservableObject {
         }
 
         if shouldRestart {
-            beginSessionStart()
+            restartForCurrentSettings()
         } else {
             wantsRecording = false
         }
     }
 
-    /// Moves the clip into the app's Documents/Recordings, then saves it to Photos.
-    /// If Photos is not allowed, the copy in Documents/Recordings is kept.
-    private func deliver(_ url: URL) {
+    /// Moves the clip into the app's Documents/Recordings. Video is then saved to Photos;
+    /// audio-only files stay in Documents/Recordings. If Photos is not allowed, video stays
+    /// there too. Documents is visible in the Files app for this app.
+    private func deliver(_ url: URL, isAudioOnly: Bool) {
         let fileManager = FileManager.default
         do {
             try fileManager.createDirectory(at: recordingsDirectory, withIntermediateDirectories: true)
-            let destination = recordingsDirectory.appendingPathComponent("Recording-\(Self.fileStamp()).mov")
+            let fileExtension = isAudioOnly ? "m4a" : "mov"
+            let destination = recordingsDirectory
+                .appendingPathComponent("Recording-\(Self.fileStamp()).\(fileExtension)")
             try fileManager.moveItem(at: url, to: destination)
-            saveToPhotos(destination)
+            if isAudioOnly {
+                finishBackgroundTask()
+            } else {
+                saveToPhotos(destination)
+            }
         } catch {
             try? fileManager.removeItem(at: url)
             lastError = "Could not save the recording."
@@ -484,12 +593,18 @@ final class RecorderController: NSObject, ObservableObject {
 
     // MARK: - Helpers
 
-    private func syncSelectedStyle() {
+    private func syncSelectedSettings() {
         if let raw = UserDefaults.standard.string(forKey: SignatureStyle.storageKey),
            let style = SignatureStyle(rawValue: raw) {
             selectedStyle = style
         } else {
             selectedStyle = .defaultStyle
+        }
+        if let raw = UserDefaults.standard.string(forKey: RecordAPI.storageKey),
+           let api = RecordAPI(rawValue: raw) {
+            selectedAPI = api
+        } else {
+            selectedAPI = .defaultAPI
         }
     }
 
@@ -500,11 +615,13 @@ final class RecorderController: NSObject, ObservableObject {
         if isBusy != busy { isBusy = busy }
     }
 
-    private func newRecordingURL() -> URL {
+    private func newRecordingURL(fileExtension: String) -> URL {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("RadarBrowserRecordings", isDirectory: true)
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        return directory.appendingPathComponent("Recording-\(UUID().uuidString).mov")
+        return directory
+            .appendingPathComponent("Recording-\(UUID().uuidString)")
+            .appendingPathExtension(fileExtension)
     }
 
     private var recordingsDirectory: URL {

@@ -9,6 +9,7 @@ struct BrowserView: View {
     @EnvironmentObject private var recorder: RecorderController
     @AppStorage(BrowserMode.storageKey) private var browserMode = BrowserMode.google
     @AppStorage(SignatureStyle.storageKey) private var signatureStyle = SignatureStyle.defaultStyle
+    @AppStorage(RecordAPI.storageKey) private var recordAPI = RecordAPI.defaultAPI
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.scenePhase) private var scenePhase
@@ -63,9 +64,11 @@ struct BrowserView: View {
         .onChange(of: signatureStyle) { _, style in
             recorder.signatureStyleChanged(to: style)
         }
+        .onChange(of: recordAPI) { _, api in
+            recorder.recordAPIChanged(to: api)
+        }
         .sheet(isPresented: $store.showsSettings) {
             SettingsView()
-                .environmentObject(recorder)
         }
     }
 }
