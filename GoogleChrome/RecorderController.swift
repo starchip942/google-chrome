@@ -656,9 +656,14 @@ final class RecorderController: NSObject, ObservableObject {
         return true
     }
 
-    /// Picks 4K 60, else 4K 30, else the largest format the camera has, and forces the torch off.
+    /// Picks 4K 60, else 4K 30, else the best lower-resolution movie format, and forces the
+    /// torch off. Still-photo formats (for example a 12 MP 4:3 still format) are never picked
+    /// for a movie unless the camera offers nothing else.
     private func configureFormat(for device: AVCaptureDevice) {
-        let fourK = device.formats.filter {
+        let movieFormats = device.formats.filter { isMovieVideoFormat($0) }
+        let candidates = movieFormats.isEmpty ? device.formats : movieFormats
+
+        let fourK = candidates.filter {
             let size = CMVideoFormatDescriptionGetDimensions($0.formatDescription)
             return size.width == 3840 && size.height == 2160
         }
@@ -666,34 +671,47 @@ final class RecorderController: NSObject, ObservableObject {
         let chosen: AVCaptureDevice.Format?
         let desiredFPS: Double
 
-        if let format = fourK.first(where: { !$0.isVideoHDRSupported && supports($0, fps: 60) })
+        if let format = fourK.first(where: { !isHDRFormat($0) && supports($0, fps: 60) })
             ?? fourK.first(where: { supports($0, fps: 60) }) {
             chosen = format
             desiredFPS = 60
-        } else if let format = fourK.first(where: { !$0.isVideoHDRSupported && supports($0, fps: 30) })
+        } else if let format = fourK.first(where: { !isHDRFormat($0) && supports($0, fps: 30) })
             ?? fourK.first(where: { supports($0, fps: 30) }) {
             chosen = format
             desiredFPS = 30
+        } else if let format = fourK.first(where: { !isHDRFormat($0) }) ?? fourK.first {
+            // A 4K format that only does 24/25 fps: still prefer 4K and let fps clamp down.
+            chosen = format
+            desiredFPS = 30
         } else {
-            // This camera has no 4K format at all (for example the 1080p front camera on
-            // iPad Pro M5). Use the largest video-sized format it offers (photo-only formats
-            // larger than 4K are ignored) and the highest frame rate it supports, preferring SDR.
+            // This camera has no usable 4K format (for example the 1080p front camera on
+            // iPad Pro M5). Consider video-sized movie formats only, prefer 16:9 over 4:3
+            // (so 1080p60 beats 1920x1440@30), then largest, then SDR, then 60 fps over 30 fps.
             let maxVideoPixels = 3840 * 2160
-            let videoFormats = device.formats.filter {
-                pixelCount($0) <= maxVideoPixels && (supports($0, fps: 30) || supports($0, fps: 60))
+            let sized = candidates.filter { pixelCount($0) <= maxVideoPixels }
+            let fast = sized.filter { supports($0, fps: 30) || supports($0, fps: 60) }
+            let fastWide = fast.filter { isWidescreen($0) }
+            let sizedWide = sized.filter { isWidescreen($0) }
+            let pool: [AVCaptureDevice.Format]
+            if !fast.isEmpty {
+                pool = fastWide.isEmpty ? fast : fastWide
+            } else if !sized.isEmpty {
+                pool = sizedWide.isEmpty ? sized : sizedWide
+            } else {
+                pool = candidates
             }
-            let largestPixels = videoFormats.map(pixelCount).max() ?? 0
-            let largest = videoFormats.filter { pixelCount($0) == largestPixels }
-            if let format = largest.first(where: { !$0.isVideoHDRSupported && supports($0, fps: 60) })
+            let largestPixels = pool.map(pixelCount).max() ?? 0
+            let largest = pool.filter { pixelCount($0) == largestPixels }
+            if let format = largest.first(where: { !isHDRFormat($0) && supports($0, fps: 60) })
                 ?? largest.first(where: { supports($0, fps: 60) }) {
                 chosen = format
                 desiredFPS = 60
-            } else if let format = largest.first(where: { !$0.isVideoHDRSupported && supports($0, fps: 30) })
+            } else if let format = largest.first(where: { !isHDRFormat($0) && supports($0, fps: 30) })
                 ?? largest.first(where: { supports($0, fps: 30) }) {
                 chosen = format
                 desiredFPS = 30
             } else {
-                chosen = videoFormats.first ?? device.formats.first
+                chosen = largest.first ?? candidates.first
                 desiredFPS = 30
             }
         }
@@ -728,6 +746,32 @@ final class RecorderController: NSObject, ObservableObject {
     private func pixelCount(_ format: AVCaptureDevice.Format) -> Int {
         let size = CMVideoFormatDescriptionGetDimensions(format.formatDescription)
         return Int(size.width) * Int(size.height)
+    }
+
+    private func isWidescreen(_ format: AVCaptureDevice.Format) -> Bool {
+        let size = CMVideoFormatDescriptionGetDimensions(format.formatDescription)
+        return Int(size.width) * 9 == Int(size.height) * 16
+    }
+
+    /// Still-photo formats and formats that cannot feed AVCaptureMovieFileOutput are not used
+    /// for video when any normal movie format exists.
+    private func isMovieVideoFormat(_ format: AVCaptureDevice.Format) -> Bool {
+        if format.isHighestPhotoQualitySupported { return false }
+        if format.unsupportedCaptureOutputClasses.contains(where: {
+            ObjectIdentifier($0) == ObjectIdentifier(AVCaptureMovieFileOutput.self)
+        }) {
+            return false
+        }
+        let size = CMVideoFormatDescriptionGetDimensions(format.formatDescription)
+        return size.width > 0 && size.height > 0
+    }
+
+    /// EDR formats and 10-bit x420 formats are treated as HDR; the rest are preferred.
+    private func isHDRFormat(_ format: AVCaptureDevice.Format) -> Bool {
+        if format.isVideoHDRSupported { return true }
+        let subType = CMFormatDescriptionGetMediaSubType(format.formatDescription)
+        return subType == kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange
+            || subType == kCVPixelFormatType_420YpCbCr10BiPlanarFullRange
     }
 
     // MARK: - Finishing and saving (main thread)

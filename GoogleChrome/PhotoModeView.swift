@@ -27,6 +27,40 @@ final class PhotoModeController: NSObject, ObservableObject {
     private var pickerHandled = false
     private var isExitingToGoogle = false
 
+    override init() {
+        super.init()
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(appDidEnterBackground),
+            name: UIApplication.didEnterBackgroundNotification, object: nil
+        )
+    }
+
+    deinit {
+        NotificationCenter.default.removeObserver(self)
+    }
+
+    /// Leaving the app ends the photo session: the clip is saved by the recorder's own
+    /// background handling, any pending 5-second action is cancelled, and the cover is dismissed
+    /// so returning lands on Google rather than an unrecorded full-screen photo.
+    @objc private func appDidEnterBackground() {
+        pendingWork?.cancel()
+        pendingWork = nil
+        guard isPresented || isChoosingPhoto else { return }
+        if isChoosingPhoto {
+            pickerHandled = true
+            activePicker?.dismiss(animated: false)
+        }
+        isChoosingPhoto = false
+        activePicker = nil
+        if isPresented {
+            recorder?.finishPhotoModeRecordingForSave()
+            isExitingToGoogle = true
+            isPresented = false
+            image = nil
+            swipeGeneration += 1
+        }
+    }
+
     /// Opens the system photo picker. No photo library permission prompt is needed.
     func pickPhoto() {
         guard !isChoosingPhoto else { return }
