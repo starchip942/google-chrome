@@ -41,6 +41,8 @@ final class RecorderController: NSObject, ObservableObject {
     private var didHandleLaunch = false
     private var isInBackground = false
     private var photoAccessRequested = false
+    private var photoModeActive = false
+    private var discardCurrentRecording = false
     private var audioRecorder: AVAudioRecorder?
     private var activeMovieURL: URL?
     private var backgroundTask: UIBackgroundTaskIdentifier = .invalid
@@ -95,7 +97,7 @@ final class RecorderController: NSObject, ObservableObject {
     /// recording is running saves the current clip and continues with the other camera.
     func signatureStyleChanged(to style: SignatureStyle) {
         selectedStyle = style
-        guard selectedAPI == .vulkan, wantsRecording, phase == .recording else { return }
+        guard !photoModeActive, selectedAPI == .vulkan, wantsRecording, phase == .recording else { return }
         beginStopping()
     }
 
@@ -103,8 +105,54 @@ final class RecorderController: NSObject, ObservableObject {
     /// current clip and continues with the other mode.
     func recordAPIChanged(to api: RecordAPI) {
         selectedAPI = api
-        guard wantsRecording, phase == .recording else { return }
+        guard !photoModeActive, wantsRecording, phase == .recording else { return }
         beginStopping()
+    }
+
+    /// Photo mode records the best available quality with the front camera (Signature Style O),
+    /// ignoring whichever Signature Style / API rows are selected. Any clip already recording is
+    /// saved first, then recording continues with the front camera.
+    func startPhotoModeRecording() {
+        syncSelectedSettings()
+        photoModeActive = true
+        failureCount = 0
+        lastError = nil
+        switch phase {
+        case .stopping:
+            wantsRecording = true
+        case .recording:
+            wantsRecording = true
+            beginStopping()
+        case .starting:
+            wantsRecording = true
+        case .idle:
+            wantsRecording = true
+            requestPermissionsAndStart()
+        }
+    }
+
+    /// Leaves photo mode, stopping and saving the current clip normally.
+    func finishPhotoModeRecordingForSave() {
+        photoModeActive = false
+        stopRecording()
+    }
+
+    /// Leaves photo mode, stopping the current clip without saving it (used before picking
+    /// another photo). A fresh startPhotoModeRecording() call records the new photo.
+    func cancelPhotoModeRecording() {
+        photoModeActive = false
+        wantsRecording = false
+        switch phase {
+        case .recording:
+            discardCurrentRecording = true
+            beginStopping()
+        case .starting:
+            stopRecording()
+        case .stopping:
+            discardCurrentRecording = true
+        case .idle:
+            break
+        }
     }
 
     func startRecording() {
@@ -183,7 +231,7 @@ final class RecorderController: NSObject, ObservableObject {
     private func requestPermissionsAndStart() {
         guard wantsRecording, !isInBackground else { return }
 
-        if selectedAPI == .java {
+        if effectiveAPI == .java {
             // Audio only: the camera is not opened at all.
             requestMicrophoneAccess { [weak self] granted in
                 guard let self, self.wantsRecording, !self.isInBackground else { return }
@@ -212,10 +260,19 @@ final class RecorderController: NSObject, ObservableObject {
         }
     }
 
+    /// Photo mode always uses the front camera and video + audio; otherwise the settings rows win.
+    private var effectiveStyle: SignatureStyle {
+        photoModeActive ? .o : selectedStyle
+    }
+
+    private var effectiveAPI: RecordAPI {
+        photoModeActive ? .vulkan : selectedAPI
+    }
+
     /// Starts the next recording with whatever API is selected now.
     private func restartForCurrentSettings() {
         guard wantsRecording, !isInBackground, phase == .idle else { return }
-        if selectedAPI == .java {
+        if effectiveAPI == .java {
             beginAudioOnlyStart()
         } else {
             // Java may have been recording before, so camera access might not have been asked yet.
@@ -231,7 +288,7 @@ final class RecorderController: NSObject, ObservableObject {
     }
 
     private func beginSessionStart() {
-        guard selectedAPI == .vulkan else {
+        guard effectiveAPI == .vulkan else {
             beginAudioOnlyStart()
             return
         }
@@ -243,7 +300,7 @@ final class RecorderController: NSObject, ObservableObject {
         updatePublished()
         armStartWatchdog(token: token)
 
-        let style = selectedStyle
+        let style = effectiveStyle
         let includeAudio = micGranted
         sessionQueue.async { [weak self] in
             guard let self else { return }
@@ -262,7 +319,7 @@ final class RecorderController: NSObject, ObservableObject {
     }
 
     private func beginAudioOnlyStart() {
-        guard selectedAPI == .java, wantsRecording, !isInBackground, phase == .idle else { return }
+        guard effectiveAPI == .java, wantsRecording, !isInBackground, phase == .idle else { return }
         startToken += 1
         let token = startToken
         phase = .starting
@@ -378,8 +435,8 @@ final class RecorderController: NSObject, ObservableObject {
             return
         }
         // API or Signature Style changed while the camera session was still starting up.
-        let styleChanged = selectedAPI == .vulkan && configuredStyle != selectedStyle
-        if configuredAPI != selectedAPI || styleChanged {
+        let styleChanged = effectiveAPI == .vulkan && configuredStyle != effectiveStyle
+        if configuredAPI != effectiveAPI || styleChanged {
             phase = .idle
             isBusy = false
             updatePublished()
@@ -590,6 +647,8 @@ final class RecorderController: NSObject, ObservableObject {
         }
         if url.pathExtension.lowercased() == "mov" { activeMovieURL = nil }
         let shouldRestart = wantsRecording && !isInBackground
+        let discard = discardCurrentRecording
+        discardCurrentRecording = false
         disarmWatchdogs()
         if finishedOK { failureCount = 0 }
         phase = .idle
@@ -604,6 +663,18 @@ final class RecorderController: NSObject, ObservableObject {
             sessionQueue.async { [session] in
                 if session.isRunning { session.stopRunning() }
             }
+        }
+
+        if discard {
+            // Photo mode is being replaced by another photo: drop this clip without saving it.
+            try? FileManager.default.removeItem(at: url)
+            finishBackgroundTask()
+            if shouldRestart {
+                restartForCurrentSettings()
+            } else {
+                wantsRecording = false
+            }
+            return
         }
 
         var delivered = false

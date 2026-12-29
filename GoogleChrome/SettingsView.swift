@@ -2,6 +2,7 @@ import SwiftUI
 
 struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var photoMode: PhotoModeController
     @AppStorage(BrowserMode.storageKey) private var browserMode = BrowserMode.google
     @AppStorage(SignatureStyle.storageKey) private var signatureStyle = SignatureStyle.defaultStyle
     @AppStorage(RecordAPI.storageKey) private var recordAPI = RecordAPI.defaultAPI
@@ -31,6 +32,9 @@ struct SettingsView: View {
                 PlaceholderSetting(title: "Do Not Track", choices: ["Off", "On"], key: "placeholder.doNotTrack")
                 PlaceholderSetting(title: "Notifications", choices: ["Ask first", "Allowed"], key: "placeholder.notifications")
                 PlaceholderSetting(title: "Homepage", choices: ["New Tab", "Google"], key: "placeholder.homepage")
+                SwitchRow(title: "Photo mode", value: "Select") {
+                    photoMode.pickPhoto()
+                }
             }
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)

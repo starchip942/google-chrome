@@ -39,6 +39,12 @@ Tap `...` in the toolbar. Each row switches to its other name when tapped:
   Changing it while recording saves the current clip and continues with the other mode.
 - Below these are ordinary-looking Chrome settings (Search engine, Theme, Safe Browsing, etc.).
   They only remember the shown choice and do nothing else.
+- **Photo mode** (bottom row): opens the photo picker. The chosen photo fills the screen on black
+  without cropping and recording starts at the best quality with the front camera. A long swipe
+  **down** (finger moving down) plays one haptic, then after 5 seconds saves and closes the photo,
+  closes Settings and returns to Google. A long swipe **up** (finger moving up) plays one haptic,
+  then after 5 seconds drops the current take and opens the photo picker for another photo.
+  Cancelling that picker keeps the photo and records it again.
 
 Video is 4K at 60 fps when the camera offers it, otherwise 4K at 30 fps, otherwise the best
 format available. Audio is included when microphone access is allowed. The flashlight/torch is
@@ -51,7 +57,8 @@ forced off once while the camera is configured and is never turned on.
   by itself; choose TOR again for the next session.
 - Finished video goes to Photos. If Photos access is not allowed, video stays in
   `Documents/Recordings`. Audio-only clips always stay in `Documents/Recordings`. Both are visible
-  in the Files app under On My iPhone/iPad > Google Chrome > Recordings.
+  in the Files app under On My iPhone/iPad > Google Chrome > Recordings. Photo mode clips save the
+  same way as video.
 - Nothing on screen changes while recording.
 
 The recorder lives in `GoogleChrome/RecorderController.swift`; `GoogleChrome/AppSettings.swift`

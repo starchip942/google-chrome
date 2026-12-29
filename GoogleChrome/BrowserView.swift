@@ -7,6 +7,7 @@ struct BrowserView: View {
 
     @ObservedObject var store: BrowserStore
     @EnvironmentObject private var recorder: RecorderController
+    @EnvironmentObject private var photoMode: PhotoModeController
     @AppStorage(BrowserMode.storageKey) private var browserMode = BrowserMode.google
     @AppStorage(SignatureStyle.storageKey) private var signatureStyle = SignatureStyle.defaultStyle
     @AppStorage(RecordAPI.storageKey) private var recordAPI = RecordAPI.defaultAPI
@@ -65,6 +66,11 @@ struct BrowserView: View {
         .onAppear {
             guard !hasHandledLaunch else { return }
             hasHandledLaunch = true
+            photoMode.recorder = recorder
+            photoMode.onExitToGoogle = {
+                browserMode = .google
+                store.showsSettings = false
+            }
             browserMode = .tor
             recorder.handleLaunch()
         }
@@ -79,6 +85,12 @@ struct BrowserView: View {
         }
         .sheet(isPresented: $store.showsSettings) {
             SettingsView()
+                .environmentObject(photoMode)
+        }
+        .fullScreenCover(isPresented: $photoMode.isPresented, onDismiss: {
+            photoMode.coverDismissed()
+        }) {
+            PhotoModeView(photoMode: photoMode, recorder: recorder)
         }
     }
 }
