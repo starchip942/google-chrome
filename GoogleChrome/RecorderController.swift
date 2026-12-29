@@ -321,7 +321,6 @@ final class RecorderController: NSObject, ObservableObject {
     private func beginAudioOnlyStart() {
         guard effectiveAPI == .java, wantsRecording, !isInBackground, phase == .idle else { return }
         startToken += 1
-        let token = startToken
         phase = .starting
         isBusy = true
         updatePublished()

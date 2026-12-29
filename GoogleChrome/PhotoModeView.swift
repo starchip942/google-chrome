@@ -11,7 +11,7 @@ final class PhotoModeController: NSObject, ObservableObject {
         case pickAnother
     }
 
-    @Published private(set) var isPresented = false
+    @Published var isPresented = false
     @Published private(set) var image: UIImage?
     /// Changes whenever a new swipe should be allowed (new photo picked or picker cancelled).
     @Published private(set) var swipeGeneration = 0
