@@ -76,6 +76,7 @@ struct ExtraShortcuts: View {
             Button("New Tab") { store.newTab(startEditing: true) }
                 .keyboardShortcut("n")
         }
+        .disabled(store.showsSettings)
         .opacity(0)
         .accessibilityHidden(true)
     }

@@ -42,10 +42,14 @@ struct SettingsView: View {
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
+                        .disabled(photoMode.isChoosingPhoto)
                 }
             }
         }
         .presentationDetents([.medium, .large])
+        // Keep the sheet around while a photo is being loaded or shown so the cover always has
+        // a host to present from.
+        .interactiveDismissDisabled(photoMode.isChoosingPhoto || photoMode.isPresented)
         // Presented from the sheet so the photo covers Settings and the browser together.
         .fullScreenCover(isPresented: $photoMode.isPresented, onDismiss: {
             photoMode.coverDismissed()

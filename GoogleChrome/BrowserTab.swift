@@ -32,6 +32,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
     var closeTab: ((BrowserTab) -> Void)?
 
     private var requestedURL: URL?
+    private var pendingRestoreURL: URL?
     private var requestedNavigation: WKNavigation?
     private var committedURL: URL?
     private var iconHost: String?
@@ -131,9 +132,28 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable {
         wantsFocus = webView?.becomeFirstResponder() != true
     }
 
+    /// Prepares a tab restored from the saved session. Only the visible tab loads at launch;
+    /// the others wait until they are shown.
+    func restore(url: URL, loadNow: Bool) {
+        guard showsHome, webView == nil else { return }
+        if loadNow {
+            load(url)
+        } else {
+            pendingRestoreURL = url
+            requestedURL = url
+            self.url = url
+            showsHome = false
+        }
+    }
+
     /// Call when the tab comes on screen. Loads the page again if iOS dropped it.
     func becameVisible() {
         showPictureUntilDrawn()
+        if let pendingRestoreURL {
+            self.pendingRestoreURL = nil
+            load(pendingRestoreURL)
+            return
+        }
         guard needsReload else { return }
         needsReload = false
         webView?.reload()

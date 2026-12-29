@@ -13,6 +13,8 @@ final class PhotoModeController: NSObject, ObservableObject {
 
     @Published var isPresented = false
     @Published private(set) var image: UIImage?
+    /// True from the moment the picker opens until an image is loaded or the picker is cancelled.
+    @Published private(set) var isChoosingPhoto = false
     /// Changes whenever a new swipe should be allowed (new photo picked or picker cancelled).
     @Published private(set) var swipeGeneration = 0
 
@@ -21,25 +23,58 @@ final class PhotoModeController: NSObject, ObservableObject {
     var onExitToGoogle: (() -> Void)?
 
     private var pendingWork: DispatchWorkItem?
-    private var isPickerOpen = false
+    private weak var activePicker: PHPickerViewController?
+    private var pickerHandled = false
     private var isExitingToGoogle = false
 
     /// Opens the system photo picker. No photo library permission prompt is needed.
     func pickPhoto() {
-        guard !isPickerOpen else { return }
-        isPickerOpen = true
+        guard !isChoosingPhoto else { return }
+        // A previous picker that is somehow still on screen should not be stacked.
+        if let activePicker, activePicker.presentingViewController != nil { return }
+        isChoosingPhoto = true
+        pickerHandled = false
         var configuration = PHPickerConfiguration()
         configuration.filter = .images
         configuration.selectionLimit = 1
-        let picker = PHPickerViewController(configuration: configuration)
+        let picker = DismissReportingPicker(configuration: configuration)
         picker.delegate = self
+        picker.onDismiss = { [weak self, weak picker] in
+            guard let self, let picker else { return }
+            self.pickerDisappeared(picker)
+        }
+        activePicker = picker
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
-            guard let top = Self.topViewController() else {
-                self.isPickerOpen = false
+            guard UIApplication.shared.applicationState == .active,
+                  let top = Self.topViewController(),
+                  top.presentedViewController == nil,
+                  top.viewIfLoaded?.window != nil else {
+                self.pickerHandled = true
+                self.pickerFinishedWithoutImage()
                 return
             }
-            top.present(picker, animated: true)
+            top.present(picker, animated: true) {
+                picker.presentationController?.delegate = self
+            }
+            // If the system never actually presents the picker, do not stay latched.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { [weak self, weak picker] in
+                guard let self, let picker, self.activePicker === picker, !self.pickerHandled else { return }
+                if picker.presentingViewController == nil && picker.view.window == nil {
+                    self.pickerHandled = true
+                    self.pickerFinishedWithoutImage()
+                }
+            }
+        }
+    }
+
+    /// Called when the picker's view goes away without the delegate being told (for example a
+    /// downward swipe dismissal). Treated as a cancel so the Photo mode row never gets stuck.
+    private func pickerDisappeared(_ picker: PHPickerViewController) {
+        DispatchQueue.main.async { [weak self, weak picker] in
+            guard let self, let picker, self.activePicker === picker, !self.pickerHandled else { return }
+            self.pickerHandled = true
+            self.pickerFinishedWithoutImage()
         }
     }
 
@@ -73,13 +108,18 @@ final class PhotoModeController: NSObject, ObservableObject {
             swipeGeneration += 1
         case .pickAnother:
             // Finger moved up: drop this take without saving and ask for another photo.
+            // The swipe stays locked until the picker finishes, so no stray swipe can queue work.
             recorder?.cancelPhotoModeRecording()
-            swipeGeneration += 1
             pickPhoto()
         }
     }
 
     private func photoPicked(_ image: UIImage) {
+        pendingWork?.cancel()
+        pendingWork = nil
+        activePicker = nil
+        pickerHandled = true
+        isChoosingPhoto = false
         self.image = image
         swipeGeneration += 1
         if !isPresented {
@@ -89,6 +129,11 @@ final class PhotoModeController: NSObject, ObservableObject {
     }
 
     private func pickerFinishedWithoutImage() {
+        pendingWork?.cancel()
+        pendingWork = nil
+        activePicker = nil
+        pickerHandled = true
+        isChoosingPhoto = false
         guard isPresented else { return }
         // Cancelled while picking another photo: the previous take was dropped, so record again
         // with the photo that is still on screen.
@@ -108,22 +153,37 @@ final class PhotoModeController: NSObject, ObservableObject {
     }
 }
 
+/// PHPickerViewController normally reports selection and Cancel through its delegate, but a
+/// swipe-down dismissal can skip the delegate. Watching viewDidDisappear closes that gap.
+private final class DismissReportingPicker: PHPickerViewController {
+    var onDismiss: (() -> Void)?
+    private var reported = false
+
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        guard !reported else { return }
+        reported = true
+        onDismiss?()
+    }
+}
+
 extension PhotoModeController: PHPickerViewControllerDelegate {
     func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
+        guard !pickerHandled else { return }
+        pickerHandled = true
         picker.dismiss(animated: true) { [weak self] in
             DispatchQueue.main.async { self?.loadPickedPhoto(from: results) }
         }
     }
 
     private func loadPickedPhoto(from results: [PHPickerResult]) {
-        isPickerOpen = false
         guard let provider = results.first?.itemProvider, provider.canLoadObject(ofClass: UIImage.self) else {
             pickerFinishedWithoutImage()
             return
         }
         provider.loadObject(ofClass: UIImage.self) { [weak self] object, _ in
             DispatchQueue.main.async {
-                guard let self else { return }
+                guard let self, self.isChoosingPhoto else { return }
                 if let image = object as? UIImage {
                     self.photoPicked(image)
                 } else {
@@ -131,6 +191,14 @@ extension PhotoModeController: PHPickerViewControllerDelegate {
                 }
             }
         }
+    }
+}
+
+extension PhotoModeController: UIAdaptivePresentationControllerDelegate {
+    func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
+        guard !pickerHandled else { return }
+        pickerHandled = true
+        DispatchQueue.main.async { [weak self] in self?.pickerFinishedWithoutImage() }
     }
 }
 
@@ -171,7 +239,7 @@ struct PhotoModeView: View {
     }
 
     private func handleSwipe(_ value: DragGesture.Value, in size: CGSize) {
-        guard !swipeLocked else { return }
+        guard !swipeLocked, !photoMode.isChoosingPhoto else { return }
         let horizontal = abs(value.translation.width)
         let vertical = value.translation.height
         // A deliberately long swipe: at least 200 pt and roughly 40% of the screen height.

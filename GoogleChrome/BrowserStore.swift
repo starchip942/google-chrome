@@ -45,16 +45,18 @@ final class BrowserStore: ObservableObject {
 
     init() {
         if let stored = Self.loadStoredTabs(), !stored.urls.isEmpty {
+            let selectedIndex = min(max(stored.selectedIndex, 0), stored.urls.count - 1)
             var restored: [BrowserTab] = []
-            for string in stored.urls {
+            for (index, string) in stored.urls.enumerated() {
                 let tab = BrowserTab()
                 if let string, !string.isEmpty, let url = URL(string: string) {
-                    tab.load(url)
+                    // Only the visible tab loads at launch; the rest wait until they are shown.
+                    tab.restore(url: url, loadNow: index == selectedIndex)
                 }
                 restored.append(tab)
             }
             tabs = restored
-            selectedTab = restored[min(max(stored.selectedIndex, 0), restored.count - 1)]
+            selectedTab = restored[selectedIndex]
             for tab in restored { connect(tab) }
         } else {
             let tab = BrowserTab()
@@ -175,10 +177,11 @@ final class BrowserStore: ObservableObject {
             }
         }
         // Keep the saved addresses current as pages load and navigate, so a force close cannot
-        // lose the page that was open.
+        // lose the page that was open. @Published emits before the value changes, so drop the
+        // initial value and read the settled state on the next main-queue turn.
         tabObservers[tab.id] = [
-            tab.$url.sink { [weak self] _ in self?.saveSession() },
-            tab.$showsHome.sink { [weak self] _ in self?.saveSession() },
+            tab.$url.dropFirst().receive(on: DispatchQueue.main).sink { [weak self] _ in self?.saveSession() },
+            tab.$showsHome.dropFirst().receive(on: DispatchQueue.main).sink { [weak self] _ in self?.saveSession() },
         ]
     }
 
@@ -219,10 +222,11 @@ final class BrowserStore: ObservableObject {
     }
 
     private func leavePage() {
-        takeSnapshot()
         // A page that leaves the screen while it has the focus would keep swallowing shortcuts.
         dismissKeyboard()
         isEditing = false
+        selectedTab.appLink = nil
+        takeSnapshot()
     }
 
     private func focusPageAfterLayout() {

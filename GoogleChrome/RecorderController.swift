@@ -42,7 +42,8 @@ final class RecorderController: NSObject, ObservableObject {
     private var isInBackground = false
     private var photoAccessRequested = false
     private var photoModeActive = false
-    private var discardCurrentRecording = false
+    private var recordingIsPhotoMode = false
+    private var discardURL: URL?
     private var audioRecorder: AVAudioRecorder?
     private var activeMovieURL: URL?
     private var backgroundTask: UIBackgroundTaskIdentifier = .invalid
@@ -144,12 +145,19 @@ final class RecorderController: NSObject, ObservableObject {
         wantsRecording = false
         switch phase {
         case .recording:
-            discardCurrentRecording = true
+            // Tag only the clip that is actually being replaced, by its own file URL.
+            if let url = activeMovieURL ?? audioRecorder?.url {
+                discardURL = url
+            }
             beginStopping()
         case .starting:
             stopRecording()
         case .stopping:
-            discardCurrentRecording = true
+            // Only a take that started in photo mode belongs to the photo being replaced. A clip
+            // that was already recording before photo mode opened is still saved.
+            if recordingIsPhotoMode, let url = activeMovieURL ?? audioRecorder?.url {
+                discardURL = url
+            }
         case .idle:
             break
         }
@@ -177,6 +185,7 @@ final class RecorderController: NSObject, ObservableObject {
         case .starting:
             startToken += 1
             disarmWatchdogs()
+            recordingIsPhotoMode = false
             phase = .idle
             isBusy = false
             updatePublished()
@@ -269,19 +278,31 @@ final class RecorderController: NSObject, ObservableObject {
         photoModeActive ? .vulkan : selectedAPI
     }
 
-    /// Starts the next recording with whatever API is selected now.
+    /// Starts the next recording with whatever API is selected now. Permissions are checked
+    /// again because Java may have been recording before or access may have changed meanwhile.
     private func restartForCurrentSettings() {
         guard wantsRecording, !isInBackground, phase == .idle else { return }
         if effectiveAPI == .java {
-            beginAudioOnlyStart()
-        } else {
-            // Java may have been recording before, so camera access might not have been asked yet.
-            requestCameraAccess { [weak self] granted in
-                guard let self, self.wantsRecording, !self.isInBackground else { return }
+            requestMicrophoneAccess { [weak self] granted in
+                guard let self, self.wantsRecording, !self.isInBackground, self.phase == .idle else { return }
                 guard granted else {
-                    self.fail("Camera access is off. Allow the camera for this app in Settings to record.")
+                    self.fail("Microphone access is off. Allow the microphone for this app in Settings.")
                     return
                 }
+                self.micGranted = true
+                self.beginAudioOnlyStart()
+            }
+            return
+        }
+        requestCameraAccess { [weak self] granted in
+            guard let self, self.wantsRecording, !self.isInBackground, self.phase == .idle else { return }
+            guard granted else {
+                self.fail("Camera access is off. Allow the camera for this app in Settings to record.")
+                return
+            }
+            self.requestMicrophoneAccess { micGranted in
+                guard self.wantsRecording, !self.isInBackground, self.phase == .idle else { return }
+                self.micGranted = micGranted
                 self.beginSessionStart()
             }
         }
@@ -304,12 +325,29 @@ final class RecorderController: NSObject, ObservableObject {
         let includeAudio = micGranted
         sessionQueue.async { [weak self] in
             guard let self else { return }
+            // If the user stopped, switched away or backgrounded while this was queued, do not
+            // wake the camera up for a stale start.
+            let stillWanted = DispatchQueue.main.sync {
+                self.startToken == token && self.wantsRecording && !self.isInBackground
+            }
+            guard stillWanted else { return }
             let ready = self.configureSession(style: style, includeAudio: includeAudio)
             guard ready else {
                 DispatchQueue.main.async { self.sessionFailed(token: token) }
                 return
             }
+            let wantedAfterConfigure = DispatchQueue.main.sync {
+                self.startToken == token && self.wantsRecording && !self.isInBackground
+            }
+            guard wantedAfterConfigure else { return }
             self.session.startRunning()
+            let wantedAfterRun = DispatchQueue.main.sync {
+                self.startToken == token && self.wantsRecording && !self.isInBackground
+            }
+            guard wantedAfterRun else {
+                if self.session.isRunning { self.session.stopRunning() }
+                return
+            }
             if self.session.isRunning {
                 DispatchQueue.main.async { self.sessionDidStart(token: token) }
             } else {
@@ -318,24 +356,38 @@ final class RecorderController: NSObject, ObservableObject {
         }
     }
 
+    /// Waits for any camera session to finish stopping before touching the shared audio session,
+    /// so switching Vulkan → Java cannot have the capture session tear the audio session down
+    /// underneath the new AVAudioRecorder.
     private func beginAudioOnlyStart() {
         guard effectiveAPI == .java, wantsRecording, !isInBackground, phase == .idle else { return }
         startToken += 1
+        let token = startToken
         phase = .starting
         isBusy = true
         updatePublished()
+        armStartWatchdog(token: token)
 
-        // Make sure a camera session from Vulkan mode is no longer running.
-        sessionQueue.async { [session] in
-            if session.isRunning { session.stopRunning() }
+        sessionQueue.async { [weak self] in
+            guard let self else { return }
+            if self.session.isRunning { self.session.stopRunning() }
+            DispatchQueue.main.async {
+                guard self.startToken == token, self.wantsRecording,
+                      !self.isInBackground, self.phase == .starting else { return }
+                self.startAudioRecorder(token: token)
+            }
         }
+    }
 
+    private func startAudioRecorder(token: Int) {
+        guard effectiveAPI == .java, wantsRecording, !isInBackground, phase == .starting else { return }
+        disarmWatchdogs()
+        let audioSession = AVAudioSession.sharedInstance()
+        let url = newRecordingURL(fileExtension: "m4a")
         do {
-            let audioSession = AVAudioSession.sharedInstance()
             try audioSession.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker])
             try audioSession.setActive(true)
 
-            let url = newRecordingURL(fileExtension: "m4a")
             let settings: [String: Any] = [
                 AVFormatIDKey: Int(kAudioFormatMPEG4AAC),
                 AVSampleRateKey: 44100.0,
@@ -345,15 +397,18 @@ final class RecorderController: NSObject, ObservableObject {
             let recorder = try AVAudioRecorder(url: url, settings: settings)
             guard recorder.record() else {
                 try? audioSession.setActive(false, options: .notifyOthersOnDeactivation)
+                try? FileManager.default.removeItem(at: url)
                 scheduleRetryOrFail("Could not start audio recording on this device.")
                 return
             }
             audioRecorder = recorder
+            recordingIsPhotoMode = photoModeActive
             phase = .recording
             isBusy = false
             updatePublished()
         } catch {
-            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+            try? audioSession.setActive(false, options: .notifyOthersOnDeactivation)
+            try? FileManager.default.removeItem(at: url)
             scheduleRetryOrFail("Could not start audio recording on this device.")
         }
     }
@@ -389,6 +444,7 @@ final class RecorderController: NSObject, ObservableObject {
         wantsRecording = false
         startToken += 1
         disarmWatchdogs()
+        recordingIsPhotoMode = false
         phase = .idle
         isBusy = false
         lastError = message
@@ -448,13 +504,34 @@ final class RecorderController: NSObject, ObservableObject {
 
         let url = newRecordingURL(fileExtension: "mov")
         activeMovieURL = url
+        recordingIsPhotoMode = photoModeActive
         phase = .recording
         isBusy = false
         updatePublished()
         sessionQueue.async { [weak self] in
             guard let self else { return }
-            self.movieOutput.startRecording(to: url, recordingDelegate: self)
+            if self.movieOutput.isRecording {
+                // An earlier clip is still open (for example after a late stop callback). Finish
+                // it and retry instead of starting a second recording on the same output.
+                self.movieOutput.stopRecording()
+                DispatchQueue.main.async { self.movieOutputBusy(token: token) }
+            } else {
+                self.movieOutput.startRecording(to: url, recordingDelegate: self)
+            }
         }
+    }
+
+    /// Only reached if AVCaptureMovieFileOutput still says it is recording when a new take should
+    /// begin. The stop request above will deliver a delegate callback; if it does not, the retry
+    /// path takes over.
+    private func movieOutputBusy(token: Int) {
+        guard token == startToken, phase == .recording else { return }
+        activeMovieURL = nil
+        recordingIsPhotoMode = false
+        phase = .idle
+        isBusy = false
+        updatePublished()
+        scheduleRetryOrFail("Could not start recording on this device.")
     }
 
     // MARK: - Watchdogs
@@ -485,12 +562,22 @@ final class RecorderController: NSObject, ObservableObject {
         let item = DispatchWorkItem { [weak self] in
             guard let self, self.phase == .stopping, self.startToken == token else { return }
             self.sessionQueue.async { [weak self] in
-                guard let self, self.phase == .stopping else { return }
+                guard let self else { return }
                 if self.movieOutput.isRecording { self.movieOutput.stopRecording() }
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + 12) { [weak self] in
                 guard let self, self.phase == .stopping, self.startToken == token else { return }
                 self.stopWatchdog = nil
+                // Abandon the stuck clip. If it was marked for discard, remove it now; otherwise
+                // leave it in the temporary folder for a late callback or next-launch recovery.
+                if let abandoned = self.activeMovieURL {
+                    if self.discardURL == abandoned {
+                        try? FileManager.default.removeItem(at: abandoned)
+                        self.discardURL = nil
+                    }
+                    self.activeMovieURL = nil
+                }
+                self.recordingIsPhotoMode = false
                 self.phase = .idle
                 self.isBusy = false
                 self.updatePublished()
@@ -635,19 +722,28 @@ final class RecorderController: NSObject, ObservableObject {
 
     fileprivate func recordingDidFinish(at url: URL, finishedOK: Bool, error: Error?) {
         // A callback from an earlier movie that arrives after a watchdog reset must not disturb
-        // a newer recording; just save whatever is usable and move on.
+        // a newer recording; just apply its own discard marker and save whatever is usable.
         if url.pathExtension.lowercased() == "mov", let active = activeMovieURL, active != url {
-            if finishedOK, FileManager.default.fileExists(atPath: url.path) {
+            let discard = (discardURL == url)
+            if discard {
+                discardURL = nil
+                try? FileManager.default.removeItem(at: url)
+                finishBackgroundTask()
+            } else if finishedOK, FileManager.default.fileExists(atPath: url.path) {
                 deliver(url, isAudioOnly: false)
             } else {
                 try? FileManager.default.removeItem(at: url)
+                finishBackgroundTask()
             }
             return
         }
         if url.pathExtension.lowercased() == "mov" { activeMovieURL = nil }
         let shouldRestart = wantsRecording && !isInBackground
-        let discard = discardCurrentRecording
-        discardCurrentRecording = false
+        // The discard marker belongs to one specific clip URL, so a watchdog recovery or a new
+        // take can never cause a different clip to be thrown away.
+        let discard = (discardURL == url)
+        if discard { discardURL = nil }
+        recordingIsPhotoMode = false
         disarmWatchdogs()
         if finishedOK { failureCount = 0 }
         phase = .idle
@@ -709,8 +805,12 @@ final class RecorderController: NSObject, ObservableObject {
         do {
             try fileManager.createDirectory(at: recordingsDirectory, withIntermediateDirectories: true)
             let fileExtension = isAudioOnly ? "m4a" : "mov"
-            let destination = recordingsDirectory
+            var destination = recordingsDirectory
                 .appendingPathComponent("Recording-\(Self.fileStamp()).\(fileExtension)")
+            if fileManager.fileExists(atPath: destination.path) {
+                destination = recordingsDirectory
+                    .appendingPathComponent("Recording-\(Self.fileStamp())-\(UUID().uuidString.prefix(8)).\(fileExtension)")
+            }
             try fileManager.moveItem(at: url, to: destination)
             if isAudioOnly {
                 finishBackgroundTask()
@@ -718,7 +818,8 @@ final class RecorderController: NSObject, ObservableObject {
                 saveToPhotos(destination, allowPrompt: allowPhotoPrompt)
             }
         } catch {
-            try? fileManager.removeItem(at: url)
+            // Leave the source in the temporary folder so a later launch can recover it instead
+            // of losing the recording.
             lastError = "Could not save the recording."
             finishBackgroundTask()
         }
