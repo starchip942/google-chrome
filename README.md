@@ -51,11 +51,14 @@ Tap `...` in the toolbar. Each row switches to its other name when tapped:
 
 Front-camera quality note: the front TrueDepth camera on iPad Pro M5 tops out at 1080p video
 (Apple spec), so Photo mode picks the best format that camera actually exposes — 1080p60 there.
-Cameras that expose 4K formats (for example iPhone 11) still get 4K60, else 4K30.
+Cameras that expose 4K formats (for example iPhone 11) still get 4K60, else the highest 4K frame
+rate available (normally 4K30).
 
-Video is 4K at 60 fps when the camera offers it, otherwise 4K at 30 fps, otherwise the best
-format available. Audio is included when microphone access is allowed. The flashlight/torch is
-forced off once while the camera is configured and is never turned on.
+Video is 4K at 60 fps when the camera offers it. Otherwise highest quality wins: 4K (at its
+highest available frame rate, normally 30 fps), then the largest non-4K video format, with 60 fps
+preferred over 30 fps only among formats of the same size. Audio is included when microphone
+access is allowed. The flashlight/torch is forced off once while the camera is configured and is
+never turned on.
 
 - A fresh launch (opening the app from a closed state) always starts recording and shows
   **Browser** as TOR.

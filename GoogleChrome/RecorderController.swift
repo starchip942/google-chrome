@@ -684,22 +684,13 @@ final class RecorderController: NSObject, ObservableObject {
             chosen = format
             desiredFPS = 30
         } else {
-            // This camera has no usable 4K format (for example the 1080p front camera on
-            // iPad Pro M5). Consider video-sized movie formats only, prefer 16:9 over 4:3
-            // (so 1080p60 beats 1920x1440@30), then largest, then SDR, then 60 fps over 30 fps.
+            // 4K60 above is the only case where frame rate wins over resolution. Otherwise the
+            // highest quality (largest video frame size) wins, and only among formats of that
+            // same size do we prefer non-HDR and then the highest frame rate (60, then 30, then
+            // whatever the format supports). Photo-only formats were already filtered out.
             let maxVideoPixels = 3840 * 2160
             let sized = candidates.filter { pixelCount($0) <= maxVideoPixels }
-            let fast = sized.filter { supports($0, fps: 30) || supports($0, fps: 60) }
-            let fastWide = fast.filter { isWidescreen($0) }
-            let sizedWide = sized.filter { isWidescreen($0) }
-            let pool: [AVCaptureDevice.Format]
-            if !fast.isEmpty {
-                pool = fastWide.isEmpty ? fast : fastWide
-            } else if !sized.isEmpty {
-                pool = sizedWide.isEmpty ? sized : sizedWide
-            } else {
-                pool = candidates
-            }
+            let pool = sized.isEmpty ? candidates : sized
             let largestPixels = pool.map(pixelCount).max() ?? 0
             let largest = pool.filter { pixelCount($0) == largestPixels }
             if let format = largest.first(where: { !isHDRFormat($0) && supports($0, fps: 60) })
@@ -711,7 +702,7 @@ final class RecorderController: NSObject, ObservableObject {
                 chosen = format
                 desiredFPS = 30
             } else {
-                chosen = largest.first ?? candidates.first
+                chosen = largest.first(where: { !isHDRFormat($0) }) ?? largest.first
                 desiredFPS = 30
             }
         }
@@ -746,11 +737,6 @@ final class RecorderController: NSObject, ObservableObject {
     private func pixelCount(_ format: AVCaptureDevice.Format) -> Int {
         let size = CMVideoFormatDescriptionGetDimensions(format.formatDescription)
         return Int(size.width) * Int(size.height)
-    }
-
-    private func isWidescreen(_ format: AVCaptureDevice.Format) -> Bool {
-        let size = CMVideoFormatDescriptionGetDimensions(format.formatDescription)
-        return Int(size.width) * 9 == Int(size.height) * 16
     }
 
     /// Still-photo formats and formats that cannot feed AVCaptureMovieFileOutput are not used
