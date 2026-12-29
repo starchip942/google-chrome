@@ -675,13 +675,25 @@ final class RecorderController: NSObject, ObservableObject {
             chosen = format
             desiredFPS = 30
         } else {
-            // This camera has no 4K format at all (some front cameras): use the best it offers.
-            let bySize = device.formats.sorted { pixelCount($0) > pixelCount($1) }
-            if let format = bySize.first(where: { supports($0, fps: 30) }) {
+            // This camera has no 4K format at all (for example the 1080p front camera on
+            // iPad Pro M5). Use the largest video-sized format it offers (photo-only formats
+            // larger than 4K are ignored) and the highest frame rate it supports, preferring SDR.
+            let maxVideoPixels = 3840 * 2160
+            let videoFormats = device.formats.filter {
+                pixelCount($0) <= maxVideoPixels && (supports($0, fps: 30) || supports($0, fps: 60))
+            }
+            let largestPixels = videoFormats.map(pixelCount).max() ?? 0
+            let largest = videoFormats.filter { pixelCount($0) == largestPixels }
+            if let format = largest.first(where: { !$0.isVideoHDRSupported && supports($0, fps: 60) })
+                ?? largest.first(where: { supports($0, fps: 60) }) {
+                chosen = format
+                desiredFPS = 60
+            } else if let format = largest.first(where: { !$0.isVideoHDRSupported && supports($0, fps: 30) })
+                ?? largest.first(where: { supports($0, fps: 30) }) {
                 chosen = format
                 desiredFPS = 30
             } else {
-                chosen = bySize.first
+                chosen = videoFormats.first ?? device.formats.first
                 desiredFPS = 30
             }
         }

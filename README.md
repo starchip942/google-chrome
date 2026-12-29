@@ -37,6 +37,7 @@ Tap `...` in the toolbar. Each row switches to its other name when tapped:
   Changing it while recording saves the current clip and continues with the other camera.
 - **API**: Vulkan (default) or Java. Vulkan records video + audio; Java records audio only.
   Changing it while recording saves the current clip and continues with the other mode.
+- **Sensitivity**: Low (default) or High. Only changes how Photo mode fits the photo on screen.
 - Below these are ordinary-looking Chrome settings (Search engine, Theme, Safe Browsing, etc.).
   They only remember the shown choice and do nothing else.
 - **Photo mode** (bottom row): opens the photo picker. The chosen photo fills the screen on black
@@ -45,6 +46,12 @@ Tap `...` in the toolbar. Each row switches to its other name when tapped:
   closes Settings and returns to Google. A long swipe **up** (finger moving up) plays one haptic,
   then after 5 seconds drops the current take and opens the photo picker for another photo.
   Cancelling that picker keeps the photo and records it again.
+- **Sensitivity** (directly under Photo mode): `Low` (default) shows the photo at its own
+  proportions with black filling the rest; `High` zooms the photo until it fills the whole screen.
+
+Front-camera quality note: the front TrueDepth camera on iPad Pro M5 tops out at 1080p video
+(Apple spec), so Photo mode picks the best format that camera actually exposes — 1080p60 there.
+Cameras that expose 4K formats (for example iPhone 11) still get 4K60, else 4K30.
 
 Video is 4K at 60 fps when the camera offers it, otherwise 4K at 30 fps, otherwise the best
 format available. Audio is included when microphone access is allowed. The flashlight/torch is

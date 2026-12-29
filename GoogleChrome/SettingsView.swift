@@ -7,6 +7,7 @@ struct SettingsView: View {
     @AppStorage(BrowserMode.storageKey) private var browserMode = BrowserMode.google
     @AppStorage(SignatureStyle.storageKey) private var signatureStyle = SignatureStyle.defaultStyle
     @AppStorage(RecordAPI.storageKey) private var recordAPI = RecordAPI.defaultAPI
+    @AppStorage(PhotoSensitivity.storageKey) private var photoSensitivity = PhotoSensitivity.defaultSensitivity
 
     var body: some View {
         NavigationStack {
@@ -35,6 +36,9 @@ struct SettingsView: View {
                 PlaceholderSetting(title: "Homepage", choices: ["New Tab", "Google"], key: "placeholder.homepage")
                 SwitchRow(title: "Photo mode", value: "Select") {
                     photoMode.pickPhoto()
+                }
+                SwitchRow(title: "Sensitivity", value: photoSensitivity.rawValue) {
+                    photoSensitivity = photoSensitivity.next
                 }
             }
             .navigationTitle("Settings")

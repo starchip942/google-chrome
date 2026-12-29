@@ -217,6 +217,7 @@ extension PhotoModeController: UIAdaptivePresentationControllerDelegate {
 struct PhotoModeView: View {
     @ObservedObject var photoMode: PhotoModeController
     @ObservedObject var recorder: RecorderController
+    @AppStorage(PhotoSensitivity.storageKey) private var sensitivity = PhotoSensitivity.defaultSensitivity
 
     @State private var swipeLocked = false
 
@@ -225,13 +226,24 @@ struct PhotoModeView: View {
             ZStack {
                 Color.black
                 if let image = photoMode.image {
-                    Image(uiImage: image)
-                        .resizable()
-                        .scaledToFit()
-                        .frame(width: proxy.size.width, height: proxy.size.height)
+                    if sensitivity == .high {
+                        // High: zoom the photo until it covers the whole screen, cropping the excess.
+                        Image(uiImage: image)
+                            .resizable()
+                            .scaledToFill()
+                            .frame(width: proxy.size.width, height: proxy.size.height)
+                            .clipped()
+                    } else {
+                        // Low: whole photo at its own proportions, with black filling the rest.
+                        Image(uiImage: image)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(width: proxy.size.width, height: proxy.size.height)
+                    }
                 }
             }
             .frame(width: proxy.size.width, height: proxy.size.height)
+            .clipped()
             .contentShape(Rectangle())
             .gesture(
                 DragGesture(minimumDistance: 20, coordinateSpace: .local)

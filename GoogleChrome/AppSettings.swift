@@ -37,3 +37,15 @@ enum RecordAPI: String {
 
     var next: RecordAPI { self == .vulkan ? .java : .vulkan }
 }
+
+/// Photo mode framing. Low shows the whole photo with black around it (default);
+/// High zooms and crops the photo until it fills the screen.
+enum PhotoSensitivity: String {
+    case low = "Low"
+    case high = "High"
+
+    static let storageKey = "photoSensitivity"
+    static let defaultSensitivity: PhotoSensitivity = .low
+
+    var next: PhotoSensitivity { self == .low ? .high : .low }
+}
