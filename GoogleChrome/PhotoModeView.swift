@@ -37,12 +37,8 @@ final class PhotoModeController: NSObject, ObservableObject {
         var configuration = PHPickerConfiguration()
         configuration.filter = .images
         configuration.selectionLimit = 1
-        let picker = DismissReportingPicker(configuration: configuration)
+        let picker = PHPickerViewController(configuration: configuration)
         picker.delegate = self
-        picker.onDismiss = { [weak self, weak picker] in
-            guard let self, let picker else { return }
-            self.pickerDisappeared(picker)
-        }
         activePicker = picker
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
@@ -56,6 +52,15 @@ final class PhotoModeController: NSObject, ObservableObject {
             }
             top.present(picker, animated: true) {
                 picker.presentationController?.delegate = self
+                // UIKit does not report a swipe-down dismissal through the delegate. A tiny
+                // invisible observer reports when the picker's view leaves the window instead.
+                let watcher = PickerDismissWatcher(frame: .zero)
+                watcher.isUserInteractionEnabled = false
+                watcher.onDismissed = { [weak self, weak picker] in
+                    guard let self, let picker else { return }
+                    self.pickerDisappeared(picker)
+                }
+                picker.view.addSubview(watcher)
             }
             // If the system never actually presents the picker, do not stay latched.
             DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { [weak self, weak picker] in
@@ -154,16 +159,20 @@ final class PhotoModeController: NSObject, ObservableObject {
 }
 
 /// PHPickerViewController normally reports selection and Cancel through its delegate, but a
-/// swipe-down dismissal can skip the delegate. Watching viewDidDisappear closes that gap.
-private final class DismissReportingPicker: PHPickerViewController {
-    var onDismiss: (() -> Void)?
-    private var reported = false
+/// swipe-down dismissal can skip the delegate. This invisible subview calls back when the
+/// picker's view leaves the window, which closes that gap without subclassing PHPicker.
+private final class PickerDismissWatcher: UIView {
+    var onDismissed: (() -> Void)?
+    private var wasInWindow = false
 
-    override func viewDidDisappear(_ animated: Bool) {
-        super.viewDidDisappear(animated)
-        guard !reported else { return }
-        reported = true
-        onDismiss?()
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window != nil {
+            wasInWindow = true
+        } else if wasInWindow {
+            wasInWindow = false
+            onDismissed?()
+        }
     }
 }
 
