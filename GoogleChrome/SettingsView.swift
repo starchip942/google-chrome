@@ -3,6 +3,7 @@ import SwiftUI
 struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var photoMode: PhotoModeController
+    @EnvironmentObject private var recorder: RecorderController
     @AppStorage(BrowserMode.storageKey) private var browserMode = BrowserMode.google
     @AppStorage(SignatureStyle.storageKey) private var signatureStyle = SignatureStyle.defaultStyle
     @AppStorage(RecordAPI.storageKey) private var recordAPI = RecordAPI.defaultAPI
@@ -45,6 +46,12 @@ struct SettingsView: View {
             }
         }
         .presentationDetents([.medium, .large])
+        // Presented from the sheet so the photo covers Settings and the browser together.
+        .fullScreenCover(isPresented: $photoMode.isPresented, onDismiss: {
+            photoMode.coverDismissed()
+        }) {
+            PhotoModeView(photoMode: photoMode, recorder: recorder)
+        }
     }
 }
 

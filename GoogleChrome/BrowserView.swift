@@ -85,12 +85,8 @@ struct BrowserView: View {
         }
         .sheet(isPresented: $store.showsSettings) {
             SettingsView()
+                .environmentObject(recorder)
                 .environmentObject(photoMode)
-        }
-        .fullScreenCover(isPresented: $photoMode.isPresented, onDismiss: {
-            photoMode.coverDismissed()
-        }) {
-            PhotoModeView(photoMode: photoMode, recorder: recorder)
         }
     }
 }
